@@ -1,0 +1,69 @@
+PONTO GPF · aplicativo para iPhone e Android (PWA)
+==================================================
+
+O QUE TEM NESTA PASTA
+- index.html ............ o sistema (terminal facial, console, escalas e relatórios)
+- manifest.webmanifest .. nome, cores e ícones do aplicativo
+- sw.js ................. faz o app abrir rápido e funcionar com internet fraca
+- icons/ ................ ícones do aplicativo (Android, iPhone e navegador)
+
+Publique a pasta INTEIRA, com todos esses arquivos juntos.
+
+
+1. PUBLICAR (precisa ser em endereço https)
+-------------------------------------------
+O celular só libera a câmera e a instalação em endereços https.
+Escolha uma das opções:
+
+a) Netlify Drop (mais simples, sem instalar nada)
+   1. No computador, abra https://app.netlify.com/drop
+   2. Arraste a pasta PONTO-GPF para a página.
+   3. Em alguns segundos aparece um endereço https (ex.: https://nome-aleatorio.netlify.app).
+   4. Crie uma conta gratuita para o endereço não expirar e, se quiser, troque o nome
+      em Site configuration › Change site name.
+
+b) GitHub Pages
+   1. Crie um repositório e envie o conteúdo da pasta (index.html na raiz).
+   2. Settings › Pages › Branch: main / (root) › Save.
+   3. O endereço fica https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/
+
+c) Servidor próprio da empresa: copie a pasta para o servidor, que precisa ter https.
+
+
+2. INSTALAR NO CELULAR
+----------------------
+iPhone / iPad
+   1. Abra o endereço no SAFARI (no iPhone a instalação é feita pelo Safari).
+   2. Toque em Compartilhar (o quadrado com a seta para cima).
+   3. Escolha "Adicionar à Tela de Início" e toque em "Adicionar".
+   4. Abra pelo ícone PONTO GPF e permita o uso da câmera.
+
+Android
+   1. Abra o endereço no CHROME.
+   2. Toque em "Instalar app" quando aparecer, ou no menu ⋮ › "Instalar app"
+      (ou "Adicionar à tela inicial").
+   3. Abra pelo ícone PONTO GPF e permita o uso da câmera.
+
+O próprio sistema também mostra esses passos: botão de instalar no canto
+superior direito do terminal e em Configurações › Geral › Aplicativo no celular.
+
+
+3. CUIDADOS IMPORTANTES
+-----------------------
+- Os dados (colaboradores, biometria, registros, escalas) ficam guardados NO APARELHO.
+  Cada celular ou tablet tem os seus dados.
+- No iPhone, o aplicativo instalado guarda os dados SEPARADOS do Safari.
+  Use sempre o ícone instalado para cadastrar e registrar o ponto.
+- Faça backup com frequência: Configurações › Backup e dados › Exportar.
+  Para levar os dados para outro aparelho, exporte em um e use Importar no outro.
+- O reconhecimento facial precisa de internet na primeira abertura para baixar a
+  inteligência artificial. Depois ela fica guardada no aparelho.
+- Se o iPhone ficar semanas sem abrir o aplicativo, o sistema pode apagar dados
+  guardados. Mantenha o uso frequente e faça backups.
+
+
+4. ATUALIZAR O SISTEMA
+----------------------
+Substitua os arquivos no mesmo endereço (no Netlify Drop, arraste a pasta nova
+na área "Deploys" do site). Os aparelhos pegam a versão nova ao abrir o app com
+internet. Os dados guardados nos aparelhos não são apagados.
