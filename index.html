@@ -682,6 +682,7 @@ function load(){
 function save(){
   try{localStorage.setItem(KEY,JSON.stringify(db));memStore=null}
   catch(e){memStore=db;if(!CL.on)toast('Armazenamento do navegador indisponível ou cheio. Exporte um backup.','err')}
+  if(CL.started&&!CL.ready)tryReady();
   cloudPush();
 }
 function audit(action,detail){db.audit.unshift({id:uid(),ts:Date.now(),user:S.user?.username||'TERMINAL',action,detail});if(db.audit.length>800)db.audit.length=800}
@@ -978,15 +979,6 @@ async function doLogin(e){
   const un=$('#lgUser').value.trim().toUpperCase(),pw=$('#lgPass').value;
   const showErr=t=>{err.querySelector('span').textContent=t;err.classList.add('on')};
   if(!un||!pw){showErr('Informe usuário e senha.');return}
-  let semBanco=false;
-  if(CL.on&&!CL.user){ // primeira entrada neste aparelho: conecta ao banco com o mesmo usuário e senha
-    btn.disabled=true;btn.lastChild.textContent='Conectando ao banco…';
-    const r=await cloudConnect(un,pw);
-    if(r==='ok'){btn.lastChild.textContent='Sincronizando…';await waitReady(25000)}
-    else if(r==='net'){btn.disabled=false;btn.lastChild.textContent='Entrar';showErr('Sem internet: este aparelho ainda não está conectado ao banco de dados. Conecte-o à internet e entre de novo.');return}
-    else semBanco=true;
-    btn.disabled=false;btn.lastChild.textContent='Entrar';
-  }
   const u=db.users.find(x=>x.username===un);
   if(u&&u.lockUntil>Date.now()){showErr(`Acesso bloqueado por excesso de tentativas. Tente novamente em ${Math.ceil((u.lockUntil-Date.now())/60000)} min.`);return}
   btn.disabled=true;btn.lastChild.textContent='Verificando…';
@@ -994,9 +986,8 @@ async function doLogin(e){
   try{const h=await pbkdf2(pw,u?u.salt:MASTER.salt,u?u.iter:MASTER.iter);ok=!!u&&safeEq(h,u.hash)}
   catch(x){showErr('Este navegador não oferece criptografia segura. Abra pelo Chrome/Edge atualizado.');btn.disabled=false;btn.lastChild.textContent='Entrar';return}
   btn.disabled=false;btn.lastChild.textContent='Entrar';
-  if(!ok){if(u){u.failed=(u.failed||0)+1;if(u.failed>=5){u.lockUntil=Date.now()+5*60000;u.failed=0}audit('Falha de login',un)}save();showErr(u&&u.lockUntil>Date.now()?'Muitas tentativas. Acesso bloqueado por 5 minutos.':'Usuário ou senha inválidos.'+(CL.on&&!CL.user?' Neste aparelho ainda não conectado ao banco, a primeira entrada deve ser da administradora MASTER.':''));$('#lgPass').value='';$('#lgPass').focus();return}
+  if(!ok){if(u){u.failed=(u.failed||0)+1;if(u.failed>=5){u.lockUntil=Date.now()+5*60000;u.failed=0}audit('Falha de login',un)}save();showErr(u&&u.lockUntil>Date.now()?'Muitas tentativas. Acesso bloqueado por 5 minutos.':'Usuário ou senha inválidos.');$('#lgPass').value='';$('#lgPass').focus();return}
   u.failed=0;u.lockUntil=0;
-  if(semBanco&&u.role==='MASTER')toast('Entrou com os dados deste aparelho. Ele não foi conectado ao banco: a senha não confere com a conta '+cloudEmail(un)+' do Firebase.','warn');
   const st=ustat(u);
   if(st!=='active'){audit('Acesso negado',`${un} · ${st}`);save();$('#lgPass').value='';showErr(st==='pending'?'Seu cadastro está aguardando a aprovação da administradora MASTER.':st==='rejected'?'Sua solicitação de cadastro foi recusada. Procure a administradora MASTER.':st==='blocked'?'Seu acesso foi bloqueado pela administradora MASTER.':'Usuário desativado. Procure a administradora MASTER.');return}
   if(u.role!=='MASTER'&&!db.companies.some(c=>c.id===u.companyId&&c.active)){save();showErr('A empresa vinculada a este usuário está inativa. Procure a administradora MASTER.');return}
@@ -1020,7 +1011,6 @@ async function doChange(e){
   if(n1!==n2){showErr('A confirmação não confere com a nova senha.');return}
   if(safeEq(await pbkdf2(n1.toUpperCase(),MASTER.salt,MASTER.iter),MASTER.hash)||(await pbkdf2(n1,u.salt,u.iter))===u.hash){showErr('A nova senha deve ser diferente da senha atual.');return}
   const salt=newSalt();u.salt=salt;u.iter=210000;u.hash=await pbkdf2(n1,salt,u.iter);u.mustChange=false;u.pwChangedAt=Date.now();
-  await cloudPassword(u.username,cur,n1);
   audit('Senha alterada',u.username);save();['#chCur','#chNew','#chNew2'].forEach(s=>$(s).value='');
   toast('Senha atualizada com segurança.');go('admin');
 }
@@ -1887,7 +1877,7 @@ R.settings=()=>{
    <div class="set-row"><div><b>Encerrar sessão por inatividade</b><p>Minutos sem uso até exigir novo login</p></div><div class="ctl"><select class="inp" id="sSess" style="width:140px">${[10,15,30,60,120].map(n=>`<option value="${n}" ${s.sessionMin===n?'selected':''}>${n} min</option>`).join('')}</select></div></div>
    <div class="set-row"><div><b>Bloqueio por tentativas</b><p>5 senhas erradas bloqueiam o usuário por 5 minutos</p></div><div class="ctl"><span class="badge ok">Ativo</span></div></div></div>`}
   if(A.setTab==='data')body=`<div class="glass panel"><header><div><h3>Backup e dados</h3><p>${CL.on?'Os dados ficam no banco de dados Firebase e em cópia neste aparelho':'Os dados ficam neste navegador. Exporte backups com frequência'}</p></div></header>
-   ${CL.on?`<div class="set-row"><div><b>Banco de dados na nuvem</b><p>${CL.user?'Aparelho conectado como '+esc(CL.user.email)+' · projeto ponto-gpf (São Paulo)':'Aparelho ainda não conectado. Ele se conecta sozinho quando a administradora MASTER entrar no sistema neste aparelho'}${CL.ready?(CL.fromCache?' · sem internet agora: as alterações são enviadas quando a conexão voltar':' · sincronizado'):''}</p></div><div class="ctl">${CL.user?`<button class="btn danger" data-act="cloudOut" data-master>${ic('logout')}Desconectar aparelho</button>`:''}</div></div>`:''}
+   ${CL.on?`<div class="set-row"><div><b>Banco de dados na nuvem</b><p>${CL.user?'Conexão automática ativa · projeto ponto-gpf (São Paulo)':'Conectando automaticamente ao banco…'}${CL.ready?(CL.fromCache?' · sem internet agora: as alterações são enviadas quando a conexão voltar':' · sincronizado'):''}</p></div><div class="ctl">${CL.user?``:''}</div></div>`:''}
    <div class="set-row"><div><b>Exportar backup completo</b><p>Arquivo JSON com empresas, colaboradores, biometrias, registros e configurações</p></div><div class="ctl"><button class="btn pri" data-act="backup" data-master>${ic('download')}Exportar</button></div></div>
    <div class="set-row"><div><b>Restaurar backup</b><p>Substitui todos os dados atuais pelo conteúdo do arquivo</p></div><div class="ctl"><button class="btn" data-act="restore" data-master>${ic('upload')}Importar</button></div></div>
    <div class="set-row"><div><b>Dados de demonstração</b><p>${db.employees.some(e=>e.demo)?'Há colaboradores de demonstração cadastrados':'Gera colaboradores e 3 semanas de registros fictícios'}</p></div><div class="ctl">${db.employees.some(e=>e.demo)?`<button class="btn danger" data-act="undemo" data-master>${ic('trash')}Remover demonstração</button>`:`<button class="btn" data-act="demo" data-master>${ic('db')}Gerar</button>`}</div></div>
@@ -2032,7 +2022,14 @@ async function cloudInit(){
   CL.auth=F.getAuth(app);
   try{CL.fs=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}
   catch(e){CL.fs=F.getFirestore(app)}
-  F.onAuthStateChanged(CL.auth,u=>{CL.user=u;if(u)startSync();else stopSync();paintCloud()});
+  F.onAuthStateChanged(CL.auth,u=>{CL.user=u;if(u)startSync();else{stopSync();cloudAutoSignIn()}paintCloud()});
+}
+/** Conexão automática: o próprio Firebase identifica o aparelho (login anônimo), sem e-mail nem senha. */
+async function cloudAutoSignIn(){
+  if(CL.signing||!CL.auth)return;CL.signing=true;
+  try{await CL.sdk.signInAnonymously(CL.auth)}
+  catch(e){CL.err='Sem conexão com o banco agora; nova tentativa automática em instantes.';paintCloud();setTimeout(()=>{CL.signing=false;if(!CL.user)cloudAutoSignIn()},15000);return}
+  CL.signing=false;CL.err=null;
 }
 function startSync(){
   if(CL.started)return;
@@ -2078,9 +2075,12 @@ function applySettings(s){try{db.settings={...defaults().settings,...JSON.parse(
 function tryReady(){
   if(CL.ready||!CL.started||!CL.user||!CLOUD_COLS.every(c=>CL.first[c])||CL.cfgState==null)return;
   if(CL.cfgState==='cache-missing')return; // aguarda internet para a primeira sincronização
-  if(CL.cfgState==='missing'){
-    // banco vazio: este é o primeiro aparelho, que envia os dados que já tem
-    CL.ready=true;CLOUD_COLS.forEach(c=>CL.synced[c]=new Map());CL.synced.config=null;
+  const temDados=d=>d.employees.length>0||d.records.length>0;
+  const bancoTemDados=CL.cfgState!=='missing'&&(CL.remote.employees.items.length>0||CL.remote.records.items.length>0);
+  if(!bancoTemDados&&!temDados(db))return; // aparelho sem cadastros nunca envia dados: espera o banco receber os cadastros de outro aparelho
+  if(!bancoTemDados){
+    // banco vazio: este é o primeiro aparelho com cadastros, e ele envia os dados que tem (o que houver no banco é substituído)
+    CL.ready=true;CLOUD_COLS.forEach(c=>CL.synced[c]=new Map(CL.remote[c]?.m||[]));CL.synced.config=null;
     CL.loadedFrom=Math.min(CL.winFrom,...db.records.map(r=>r.ts));
     audit('Banco de dados na nuvem','Primeira sincronização: dados deste aparelho enviados ao Firebase');save();
     toast('Banco de dados criado com os dados deste aparelho.');
@@ -2105,25 +2105,6 @@ function tryReady(){
   (CL.waiters||[]).splice(0).forEach(f=>f(true));
 }
 function waitReady(ms){return new Promise(r=>{if(CL.ready)return r(true);(CL.waiters=CL.waiters||[]).push(r);setTimeout(()=>r(false),ms)})}
-/** Conta do banco (Firebase › Authentication) ligada a cada usuário do sistema; usa a mesma senha do sistema. */
-const CLOUD_ACCOUNTS={JESSICA:'lojas@santosmedica.com'};
-const cloudEmail=un=>CLOUD_ACCOUNTS[String(un||'').toUpperCase()]||String(un||'').toLowerCase().replace(/[^a-z0-9._-]/g,'')+'@pontogpf.app';
-async function cloudConnect(un,pw){
-  for(let i=0;i<40&&!CL.auth&&!CL.err;i++)await sleep(200);
-  if(!CL.auth)return 'nosdk';
-  try{await CL.sdk.signInWithEmailAndPassword(CL.auth,cloudEmail(un),pw);audit('Banco de dados na nuvem','Aparelho conectado por '+un);return 'ok'}
-  catch(x){return /network-request-failed/.test(x?.code||'')?'net':'bad'}
-}
-/** Mantém a senha da conta do banco igual à do sistema quando ela é trocada. */
-async function cloudPassword(un,cur,nova){
-  const cu=CL.auth?.currentUser;if(!cu||cu.email!==cloudEmail(un))return;
-  const F=CL.sdk;
-  try{await F.updatePassword(cu,nova)}
-  catch(x){
-    try{if(!cur)throw x;await F.reauthenticateWithCredential(cu,F.EmailAuthProvider.credential(cu.email,cur));await F.updatePassword(cu,nova)}
-    catch(y){toast('A senha do sistema foi trocada, mas a da conta '+cu.email+' no Firebase não. Troque também em Firebase › Authentication.','warn')}
-  }
-}
 /** Envia ao banco só o que mudou desde a última sincronização. */
 function cloudPush(){
   if(!CL.ready||!CL.fs)return;
