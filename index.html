@@ -2105,8 +2105,9 @@ function tryReady(){
   (CL.waiters||[]).splice(0).forEach(f=>f(true));
 }
 function waitReady(ms){return new Promise(r=>{if(CL.ready)return r(true);(CL.waiters=CL.waiters||[]).push(r);setTimeout(()=>r(false),ms)})}
-/** Conta do banco ligada ao usuário do sistema: JESSICA -> jessica@pontogpf.app (criada no Firebase › Authentication). */
-const cloudEmail=un=>String(un||'').toLowerCase().replace(/[^a-z0-9._-]/g,'')+'@pontogpf.app';
+/** Conta do banco (Firebase › Authentication) ligada a cada usuário do sistema; usa a mesma senha do sistema. */
+const CLOUD_ACCOUNTS={JESSICA:'lojas@santosmedica.com'};
+const cloudEmail=un=>CLOUD_ACCOUNTS[String(un||'').toUpperCase()]||String(un||'').toLowerCase().replace(/[^a-z0-9._-]/g,'')+'@pontogpf.app';
 async function cloudConnect(un,pw){
   for(let i=0;i<40&&!CL.auth&&!CL.err;i++)await sleep(200);
   if(!CL.auth)return 'nosdk';
