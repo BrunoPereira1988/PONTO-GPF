@@ -1,5 +1,5 @@
 /* Service worker do PONTO GPF: deixa o app abrir rápido, instalar no celular e funcionar com internet fraca. */
-const VERSAO = 'pontogpf-v2';
+const VERSAO = 'pontogpf-v3';
 const APP = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './icons/icon-maskable-192.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 // reconhecimento facial: arquivos com versão fixa, guardados para não baixar de novo
@@ -8,13 +8,16 @@ const IA = [CDN + 'dist/face-api.js', ...['tiny_face_detector_model-weights_mani
   'face_landmark_68_model-weights_manifest.json', 'face_landmark_68_model.bin',
   'face_recognition_model-weights_manifest.json', 'face_recognition_model.bin'].map(f => CDN + 'model/' + f)];
 const FONTES = ['https://fonts.googleapis.com/', 'https://fonts.gstatic.com/'];
+// Firebase (versão fixa): guardado para o app abrir sem internet; os dados do banco passam direto
+const FIREBASE = 'https://www.gstatic.com/firebasejs/13.4.0/';
+const FB_FILES = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => FIREBASE + f);
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(VERSAO);
     await c.addAll(APP);
     // se a internet falhar agora, esses arquivos são guardados no primeiro uso
-    await Promise.all(IA.map(u => c.add(new Request(u, { mode: 'cors' })).catch(() => {})));
+    await Promise.all([...IA, ...FB_FILES].map(u => c.add(new Request(u, { mode: 'cors' })).catch(() => {})));
     await self.skipWaiting();
   })());
 });
@@ -33,7 +36,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = req.url;
   // biblioteca e modelos de IA: cache primeiro (versão fixa)
-  if (url.startsWith(CDN)) {
+  if (url.startsWith(CDN) || url.startsWith(FIREBASE)) {
     e.respondWith(caches.match(req).then(r => r || fetch(req).then(resp => guardar(req, resp))));
     return;
   }

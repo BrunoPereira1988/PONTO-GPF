@@ -218,7 +218,7 @@ textarea.inp{min-height:90px;padding:12px 14px;resize:vertical}
       <button class="t-btn r" id="btnInstall" style="grid-column:3;grid-row:1/span 2" aria-label="Instalar o aplicativo" title="Instalar app" hidden><svg data-i="download"></svg></button>
       <div class="t-clock num" id="kDate"></div>
     </header>
-    <div class="t-stat"><span class="chip" id="chipAi"><span class="dot"></span><span>Carregando IA…</span></span><span class="chip" id="chipCam"><span class="dot"></span><span>Câmera</span></span></div>
+    <div class="t-stat"><span class="chip" id="chipAi"><span class="dot"></span><span>Carregando IA…</span></span><span class="chip" id="chipCam"><span class="dot"></span><span>Câmera</span></span><span class="chip" id="chipDb" hidden><span class="dot"></span><span>Banco</span></span></div>
     <div class="t-guide" aria-hidden="true"><svg viewBox="0 0 200 250"><g class="pulse"><path d="M2 46V12A10 10 0 0 1 12 2h34M154 2h34a10 10 0 0 1 10 10v34M198 204v34a10 10 0 0 1-10 10h-34M46 248H12a10 10 0 0 1-10-10v-34"/></g></svg></div>
     <div class="t-msg"><span class="chip" id="kMsg"><svg class="i" data-i="scan"></svg><span>Posicione seu rosto na moldura</span></span></div>
     <div class="cam-off" id="camOff"><div><div class="ico"><svg class="i" data-i="camera"></svg></div><h3 id="camOffT">Ativando a câmera</h3><p id="camOffP">Autorize o acesso à câmera no navegador para registrar o ponto.</p><button class="btn pri" id="camRetry"><svg class="i" data-i="refresh"></svg>Tentar novamente</button></div></div>
@@ -265,6 +265,22 @@ textarea.inp{min-height:90px;padding:12px 14px;resize:vertical}
 .rules li.ok{color:var(--ok)}
 .rules svg{width:15px;height:15px}
 </style>
+<section id="v-cloud" class="view auth" aria-label="Conexão com o banco de dados">
+  <div class="glass auth-card">
+    <div class="brand"><svg class="logo" data-logo></svg><div><b data-sysname>PONTO GPF</b><small>Banco de dados</small></div></div>
+    <h1 id="clTitle">Sincronizando</h1>
+    <p id="clIntro">Os dados do ponto ficam guardados no banco de dados e neste aparelho.</p>
+    <form id="fCloud" novalidate hidden>
+      <label class="field"><span>E-mail da conta de conexão</span><input class="inp" id="clEmail" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+      <label class="field"><span>Senha</span><div class="pw"><input class="inp" id="clPass" type="password" autocomplete="current-password"><button type="button" data-eye aria-label="Mostrar senha"><svg class="i" data-i="eye"></svg></button></div></label>
+      <div class="err" id="clErr"><svg class="i" data-i="alert"></svg><span></span></div>
+      <button class="btn pri" type="submit" id="clBtn"><svg class="i" data-i="db"></svg>Conectar este aparelho</button>
+    </form>
+    <div id="clWait" style="display:flex;gap:10px;align-items:center;color:var(--mute);font-weight:600;font-size:14px"><span class="dot" style="color:var(--brand)"></span><span id="clMsg">Conectando ao banco de dados…</span></div>
+    <button class="btn" id="clRetry" hidden style="width:100%;margin-top:12px"><svg class="i" data-i="refresh"></svg>Tentar novamente</button>
+    <div class="auth-foot"><span>Conexão feita uma vez por aparelho</span><button type="button" class="lnk" data-privacy>Aviso de Privacidade</button></div>
+  </div>
+</section>
 <section id="v-login" class="view auth" aria-label="Acesso administrativo">
   <div class="glass auth-card">
     <div class="brand"><svg class="logo" data-logo></svg><div><b data-sysname>PONTO GPF</b><small>Console administrativo</small></div></div>
@@ -581,6 +597,13 @@ body.role-user [data-master]{display:none!important}
 <div id="toasts" aria-live="polite"></div>
 <input type="file" id="fileAny" hidden>
 
+<script type="module">
+/* Firebase (Authentication + Firestore), versão fixa, do endereço oficial do Google */
+const B='https://www.gstatic.com/firebasejs/13.4.0/';
+try{const [a,u,f]=await Promise.all([import(B+'firebase-app.js'),import(B+'firebase-auth.js'),import(B+'firebase-firestore.js')]);window.FBSDK={...a,...u,...f}}
+catch(e){window.FBSDK_ERR=e;console.warn('Firebase não carregou',e)}
+window.dispatchEvent(new Event('fbsdk'));
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js" integrity="sha384-1hSisOX+umG254ClWaLauH3hLxdwhs8oUHLoKR5xELvquQSDfvu/wLAencDLUqFm" crossorigin="anonymous" defer></script>
 <script>
 {
@@ -674,7 +697,8 @@ function load(){
 }
 function save(){
   try{localStorage.setItem(KEY,JSON.stringify(db));memStore=null}
-  catch(e){memStore=db;toast('Armazenamento do navegador indisponível ou cheio. Exporte um backup.','err')}
+  catch(e){memStore=db;if(!CL.on)toast('Armazenamento do navegador indisponível ou cheio. Exporte um backup.','err')}
+  cloudPush();
 }
 function audit(action,detail){db.audit.unshift({id:uid(),ts:Date.now(),user:S.user?.username||'TERMINAL',action,detail});if(db.audit.length>800)db.audit.length=800}
 const coName=id=>db.companies.find(c=>c.id===id)?.name||'—';
@@ -1011,18 +1035,20 @@ async function doChange(e){
    ==================================================================== */
 let view='';
 function go(v,page){
+  if(CL.on&&!CL.ready&&v!=='cloud'){if(v==='admin'&&page)CL.want=page;else if(v==='login')CL.want='login';v='cloud'}
   if(view==='signup'&&v!=='signup'&&suBio)suBio.stop();
   if(v!=='kiosk'&&view==='kiosk')stopKiosk();
   if((v==='admin'||v==='change')&&!S.user){v='login'}
   if(v==='admin'&&S.user?.mustChange)v='change';
   view=v;$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));
   document.documentElement.dataset.theme=v==='admin'?db.settings.theme:'dark';
-  if(v==='kiosk')startKiosk();
+  if(v==='kiosk'){startKiosk();paintCloud()}
+  if(v==='cloud')cloudView();
   if(v==='signup')openSignup();
   if(v==='login'){$('#lgErr').classList.remove('on');if(!IS_MOBILE)setTimeout(()=>$('#lgUser').focus(),50)}
   if(v==='change'){const first=S.user.mustChange;$('#chCurWrap').style.display=first?'none':'';$('#chIntro').textContent=first?'Por segurança, a senha inicial precisa ser alterada no primeiro acesso.':'Confirme sua senha atual e defina a nova.';paintRules();$('#chErr').classList.remove('on');if(!IS_MOBILE)setTimeout(()=>$(first?'#chNew':'#chCur').focus(),50)}
   if(v==='admin'){$('#meName').textContent=S.user.name||S.user.username;$('#meRole').textContent=isMaster()?'MASTER · acesso total':coName(S.user.companyId);document.body.classList.toggle('role-user',!isMaster());$('#meAv').textContent=initials(S.user.name||S.user.username);$('#btnTheme').innerHTML=ic(db.settings.theme==='dark'?'sun':'moon');route(page||A.page||'dashboard')}
-  try{history.replaceState(null,'',v==='kiosk'?location.pathname:'#'+(v==='admin'?(page||A.page||'dashboard'):v))}catch(e){}
+  try{if(v!=='cloud')history.replaceState(null,'',v==='kiosk'?location.pathname:'#'+(v==='admin'?(page||A.page||'dashboard'):v))}catch(e){}
 }
 function applyBrand(){$$('[data-sysname]').forEach(x=>x.textContent=db.settings.sysName||'PONTO GPF');if(view==='kiosk'&&!K.paused)idleBand()}
 function tickClock(){
@@ -1063,7 +1089,7 @@ const SC={
   recs:()=>{if(isMaster())return db.records;const ids=new Set(SC.emps().map(e=>e.id));return db.records.filter(r=>ids.has(r.empId))}
 };
 const MASTER_PAGES=new Set(['companies','settings','users','schedules']);
-const MASTER_ACTS=new Set(['goSignup','reviewEmp','rejectEmp','newEmp','editEmp','delEmp','newCo','editCo','delCo','newRec','editRec','delRec','demo','undemo','backup','restore','wipeRec','saveGeneral','saveFace','applyTime','resetTime','newUser','editUser','delUser','approveUser','blockUser','activateUser','deactivateUser','newSch','editSch','dupSch','delSch','schedEmp','load5x2','assoc5x2']);
+const MASTER_ACTS=new Set(['goSignup','reviewEmp','rejectEmp','newEmp','editEmp','delEmp','newCo','editCo','delCo','newRec','editRec','delRec','demo','undemo','backup','restore','wipeRec','saveGeneral','saveFace','applyTime','resetTime','newUser','editUser','delUser','approveUser','blockUser','activateUser','deactivateUser','newSch','editSch','dupSch','delSch','schedEmp','load5x2','assoc5x2','cloudOut']);
 function labelStacks(root){$$('table.stack',root).forEach(t=>{if(!t.tHead)return;const hs=[...t.tHead.rows[0].cells].map(c=>c.textContent.trim());[...t.tBodies[0].rows].forEach(r=>[...r.cells].forEach((c,i)=>c.dataset.l=hs[i]||''))})}
 
 /* ---------- cálculos de jornada ---------- */
@@ -1214,7 +1240,7 @@ R.dashboard=()=>{
     <ul class="list">
      <li>${ic('face')}<div><div class="n">Reconhecimento facial</div><div class="s">Modelo neural local (face-api)</div></div><div class="r"><span class="badge ${AI.state==='ready'?'ok':AI.state==='error'?'bad':'warn'}" id="aiBadge">${AI.state==='ready'?'Pronto':AI.state==='error'?'Indisponível':'Carregando'}</span></div></li>
      <li>${ic('globe')}<div><div class="n">Fuso horário</div><div class="s">${esc(TZ())}${db.settings.offsetMs?' · ajuste manual ativo':''}</div></div><div class="r"><span class="badge ${db.settings.offsetMs?'warn':'ok'}">${db.settings.offsetMs?'Ajustado':'Sincronizado'}</span></div></li>
-     <li>${ic('db')}<div><div class="n">Armazenamento</div><div class="s">${(JSON.stringify(db).length/1024).toFixed(0)} KB em uso</div></div><div class="r"><span class="badge ${memStore?'bad':'ok'}">${memStore?'Falha':'Local'}</span></div></li>
+     <li>${ic('db')}<div><div class="n">Armazenamento</div><div class="s">${CL.on?'Firebase Firestore (São Paulo) · cópia neste aparelho':(JSON.stringify(db).length/1024).toFixed(0)+' KB em uso'}</div></div><div class="r"><span class="badge ${CL.on?(CL.ready&&!CL.fromCache?'ok':'warn'):memStore?'bad':'ok'}">${CL.on?(CL.ready&&!CL.fromCache?'Nuvem':'Offline'):memStore?'Falha':'Local'}</span></div></li>
      <li>${ic('history')}<div><div class="n">Último backup</div><div class="s">${db.settings.lastBackup?fDate(db.settings.lastBackup)+' '+fTime(db.settings.lastBackup,false):'Nunca exportado'}</div></div><div class="r"><button class="btn sm" data-act="backup" data-master>${ic('download')}Exportar</button></div></li>
     </ul></div>
   </div>`;
@@ -1551,6 +1577,7 @@ R.records=()=>{
   </tbody></table>${list.length>A.recLimit?`<div class="more"><button class="btn" data-act="moreRec">Carregar mais (${list.length-A.recLimit} restantes)</button></div>`:''}`:'<div class="empty" style="padding:48px">Nenhum registro encontrado para os filtros selecionados.</div>'}</div>`;
 };
 AFTER.records=()=>{
+  ensureRecords(A.recFrom||addDays(dayKey(now()),-6)).then(ch=>{if(ch&&view==='admin'&&A.page==='records')route('records')});
   const q=$('#rQ');q.oninput=()=>{A.recEmp=q.value;A.recLimit=60;const p=q.selectionStart;route('records');const n=$('#rQ');n.focus();n.setSelectionRange(p,p)};
   $('#rFrom').onchange=e=>{A.recFrom=e.target.value;route('records')};$('#rTo').onchange=e=>{A.recTo=e.target.value;route('records')};$('#rCo').onchange=e=>{A.recCo=e.target.value;route('records')};
 };
@@ -1630,6 +1657,7 @@ R.reports=()=>{
    ${signBlock(null)}`;
 };
 AFTER.reports=()=>{
+  ensureRecords(A.repFrom).then(ch=>{if(ch&&view==='admin'&&A.page==='reports')route('reports')});
   const pe=$('#pEmp');pe&&(pe.onchange=e=>{A.repEmp=e.target.value;route('reports')});const pc=$('#pCo');pc&&(pc.onchange=e=>{A.repCo=e.target.value;route('reports')});
   $('#pFrom').onchange=e=>{A.repFrom=e.target.value;route('reports')};$('#pTo').onchange=e=>{A.repTo=e.target.value;route('reports')};
 };
@@ -1865,7 +1893,8 @@ R.settings=()=>{
    <li><div><div class="n">Permissões</div><div class="s">Colaboradores · Empresas · Configurações · Data e hora · Registros · Relatórios · Exportação · Auditoria</div></div></li></ul>
    <div class="set-row"><div><b>Encerrar sessão por inatividade</b><p>Minutos sem uso até exigir novo login</p></div><div class="ctl"><select class="inp" id="sSess" style="width:140px">${[10,15,30,60,120].map(n=>`<option value="${n}" ${s.sessionMin===n?'selected':''}>${n} min</option>`).join('')}</select></div></div>
    <div class="set-row"><div><b>Bloqueio por tentativas</b><p>5 senhas erradas bloqueiam o usuário por 5 minutos</p></div><div class="ctl"><span class="badge ok">Ativo</span></div></div></div>`}
-  if(A.setTab==='data')body=`<div class="glass panel"><header><div><h3>Backup e dados</h3><p>Os dados ficam neste navegador. Exporte backups com frequência</p></div></header>
+  if(A.setTab==='data')body=`<div class="glass panel"><header><div><h3>Backup e dados</h3><p>${CL.on?'Os dados ficam no banco de dados Firebase e em cópia neste aparelho':'Os dados ficam neste navegador. Exporte backups com frequência'}</p></div></header>
+   ${CL.on?`<div class="set-row"><div><b>Banco de dados na nuvem</b><p>${CL.user?'Aparelho conectado como '+esc(CL.user.email)+' · projeto ponto-gpf (São Paulo)':'Aparelho não conectado'}${CL.ready?(CL.fromCache?' · sem internet agora: as alterações são enviadas quando a conexão voltar':' · sincronizado'):''}</p></div><div class="ctl">${CL.user?`<button class="btn danger" data-act="cloudOut" data-master>${ic('logout')}Desconectar aparelho</button>`:''}</div></div>`:''}
    <div class="set-row"><div><b>Exportar backup completo</b><p>Arquivo JSON com empresas, colaboradores, biometrias, registros e configurações</p></div><div class="ctl"><button class="btn pri" data-act="backup" data-master>${ic('download')}Exportar</button></div></div>
    <div class="set-row"><div><b>Restaurar backup</b><p>Substitui todos os dados atuais pelo conteúdo do arquivo</p></div><div class="ctl"><button class="btn" data-act="restore" data-master>${ic('upload')}Importar</button></div></div>
    <div class="set-row"><div><b>Dados de demonstração</b><p>${db.employees.some(e=>e.demo)?'Há colaboradores de demonstração cadastrados':'Gera colaboradores e 3 semanas de registros fictícios'}</p></div><div class="ctl">${db.employees.some(e=>e.demo)?`<button class="btn danger" data-act="undemo" data-master>${ic('trash')}Remover demonstração</button>`:`<button class="btn" data-act="demo" data-master>${ic('db')}Gerar</button>`}</div></div>
@@ -1947,6 +1976,7 @@ $('#page').addEventListener('click',async ev=>{
     case 'applyTime':{const d=$('#sD').value,t=$('#sT').value;if(!d||!t){toast('Informe data e hora.','warn');break}const target=tzEpoch(d,t.length===5?t+':00':t);
       const r=await confirmBox({title:'Ajustar relógio do sistema',text:`Os próximos registros usarão ${fDK(d)} ${t.length===5?t+':00':t} como horário atual (${TZ()}).`,ok:'Aplicar ajuste'});if(r){db.settings.offsetMs=target-Date.now();audit('Data/hora ajustada',`Diferença de ${Math.round(db.settings.offsetMs/1000)} s`);save();toast('Relógio ajustado.');route('settings')}break}
     case 'resetTime':db.settings.offsetMs=0;audit('Data/hora sincronizada','Relógio do computador');save();toast('Relógio sincronizado com o computador.');route('settings');break;
+    case 'cloudOut':{const r=await confirmBox({title:'Desconectar este aparelho',text:'O aparelho deixa de receber e enviar dados ao banco até ser conectado de novo com a conta de conexão. Os dados no banco não são apagados.',ok:'Desconectar',danger:true});if(r){audit('Banco de dados na nuvem','Aparelho desconectado');save();CL.ready=false;stopSync();S.user=null;try{sessionStorage.removeItem(SKEY)}catch(e){}await CL.sdk.signOut(CL.auth);go('cloud')}break}
     case 'chPw':go('change');break;
     case 'installApp':installApp();break;
     case 'copyLink':{const l=appLink();try{await navigator.clipboard.writeText(l);toast('Link copiado.')}catch(x){const i=$('#appLink');i.select();toast('Selecione e copie o link.','info')}break}
@@ -1963,6 +1993,183 @@ $('#page').addEventListener('click',async ev=>{
   }
 });
 setInterval(()=>{if(view==='admin'&&A.page==='settings'&&A.setTab==='time'){const t=now();const a=$('#tPrev'),b=$('#tPrevD');if(a){a.textContent=fTime(t);b.textContent=fLong(t)}}},1000);
+
+/* ====================================================================
+   BANCO DE DADOS NA NUVEM (Firebase Firestore)
+   Cada aparelho se conecta uma vez com a conta criada no Firebase
+   Authentication. Os dados ficam no Firestore (São Paulo) e também em
+   cache no aparelho, então o ponto continua funcionando sem internet e
+   envia tudo quando a conexão volta.
+   Cada documento guarda o item em JSON no campo "d", porque o Firestore
+   não aceita listas dentro de listas (biometria e escalas). Registros de
+   ponto também levam o horário no campo "t", para buscar por período.
+   ==================================================================== */
+const FIREBASE_CONFIG={apiKey:'AIzaSyCz0hvPTyxIQsC0oPRsWfU_4ZlsW_0lN6c',authDomain:'ponto-gpf.firebaseapp.com',projectId:'ponto-gpf',storageBucket:'ponto-gpf.firebasestorage.app',messagingSenderId:'216619511301',appId:'1:216619511301:web:ade5b0ef904026c8fd366c'};
+const CLOUD_COLS=['companies','employees','users','schedules','audit','records'];
+const REC_WINDOW_DAYS=75; // registros sincronizados em tempo real; os mais antigos são buscados quando um relatório pede
+const MERGED_KEY='pontogpf.cloud.connected';
+const CL={on:!!FIREBASE_CONFIG,sdk:null,auth:null,fs:null,user:null,ready:false,started:false,synced:{},remote:{},remoteCfg:null,unsub:[],first:{},cfgState:null,fromCache:true,winFrom:0,loadedFrom:0,want:'',err:null,msg:'Conectando ao banco de dados…',refreshT:null,errShown:false};
+const sdkReady=new Promise(r=>{if(window.FBSDK||window.FBSDK_ERR)r();else window.addEventListener('fbsdk',r,{once:true})});
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(db));memStore=null}catch(e){memStore=db}}
+/** Atualiza a lista mantendo os mesmos objetos (telas abertas continuam apontando para o item certo). */
+function reconcile(arr,items){
+  const byId=new Map((arr||[]).filter(Boolean).map(o=>[o.id,o]));
+  return items.map(it=>{const o=byId.get(it.id);if(!o)return it;for(const k of Object.keys(o))if(!(k in it))delete o[k];Object.assign(o,it);return o});
+}
+function cloudView(){
+  if(view!=='cloud')return;
+  const form=$('#fCloud'),wait=$('#clWait'),retry=$('#clRetry');
+  const needLogin=!!CL.auth&&!CL.user&&!CL.err;
+  form.hidden=!needLogin;wait.hidden=needLogin||!!CL.err;retry.hidden=!CL.err;
+  $('#clTitle').textContent=needLogin?'Conectar ao banco de dados':CL.err?'Sem conexão com o banco':'Sincronizando';
+  $('#clIntro').textContent=needLogin?'Digite a conta de conexão criada no Firebase. Isso é feito uma vez em cada aparelho (terminal da loja ou celular da administração).':CL.err||'Os dados do ponto ficam guardados no banco de dados e neste aparelho.';
+  $('#clMsg').textContent=CL.msg;
+}
+function setCloudMsg(t){CL.msg=t;cloudView()}
+function authMsg(x){const c=x?.code||'';
+  if(/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c))return 'E-mail ou senha incorretos.';
+  if(/too-many-requests/.test(c))return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+  if(/network-request-failed/.test(c))return 'Sem internet. Conecte o aparelho e tente de novo.';
+  if(/user-disabled/.test(c))return 'Esta conta foi desativada no Firebase.';
+  if(/unauthorized-domain/.test(c))return 'Este endereço não está autorizado no Firebase (Authentication › Configurações › Domínios autorizados).';
+  return 'Não foi possível conectar'+(c?' ('+c+')':'')+'.';
+}
+function cloudErr(e){
+  console.warn('Firebase',e);
+  if(CL.errShown)return;CL.errShown=true;setTimeout(()=>CL.errShown=false,15000);
+  if(e?.code==='permission-denied')toast('O banco recusou o acesso. Desconecte e conecte o aparelho de novo.','err');
+  else if(e?.code==='resource-exhausted')toast('Limite diário gratuito do banco atingido. Os dados ficam no aparelho e são enviados depois.','warn');
+  else toast('Falha ao falar com o banco de dados: '+(e?.code||e?.message||'erro'),'warn');
+}
+async function cloudInit(){
+  setCloudMsg('Conectando ao banco de dados…');
+  await sdkReady;
+  if(!window.FBSDK){CL.err='Não foi possível carregar o Firebase. Verifique a internet e toque em Tentar novamente.';cloudView();return}
+  const F=CL.sdk=window.FBSDK;
+  const app=F.initializeApp(FIREBASE_CONFIG);
+  CL.auth=F.getAuth(app);
+  try{CL.fs=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}
+  catch(e){CL.fs=F.getFirestore(app)}
+  F.onAuthStateChanged(CL.auth,u=>{CL.user=u;if(u)startSync();else{stopSync();if(view!=='cloud')go('cloud');cloudView()}});
+}
+function startSync(){
+  if(CL.started)return;
+  Object.assign(CL,{started:true,ready:false,first:{},remote:{},cfgState:null,synced:{}});
+  CL.winFrom=CL.loadedFrom=Date.now()-REC_WINDOW_DAYS*864e5;
+  setCloudMsg('Sincronizando os dados…');
+  const F=CL.sdk;
+  for(const c of CLOUD_COLS){
+    const ref=c==='records'?F.query(F.collection(CL.fs,'records'),F.where('t','>=',CL.winFrom)):F.collection(CL.fs,c);
+    CL.unsub.push(F.onSnapshot(ref,{includeMetadataChanges:true},s=>onColSnap(c,s),cloudErr));
+  }
+  CL.unsub.push(F.onSnapshot(F.doc(CL.fs,'config','settings'),{includeMetadataChanges:true},onCfgSnap,cloudErr));
+}
+function stopSync(){CL.unsub.forEach(f=>{try{f()}catch(e){}});CL.unsub=[];Object.assign(CL,{started:false,ready:false,first:{},remote:{},cfgState:null});paintCloud()}
+function onColSnap(c,snap){
+  if(!CL.started)return;
+  CL.fromCache=snap.metadata.fromCache;paintCloud();
+  const changed=snap.docChanges().length>0;
+  if(CL.first[c]&&!changed)return;
+  const items=[],m=new Map();
+  snap.docs.forEach(d=>{const s=d.data().d;try{const o=JSON.parse(s);if(o&&o.id){items.push(o);m.set(o.id,s)}}catch(e){}});
+  CL.remote[c]={items,m};CL.first[c]=true;
+  if(!CL.ready){tryReady();return}
+  applyRemote(c,items,m);
+  if(!snap.metadata.hasPendingWrites)refreshUI();
+}
+function onCfgSnap(snap){
+  if(!CL.started)return;
+  CL.fromCache=snap.metadata.fromCache;paintCloud();
+  if(snap.exists()){CL.cfgState='ok';CL.remoteCfg=snap.data().d;if(CL.ready&&!snap.metadata.hasPendingWrites&&CL.remoteCfg!==CL.synced.config){CL.synced.config=CL.remoteCfg;applySettings(CL.remoteCfg);refreshUI()}}
+  else CL.cfgState=snap.metadata.fromCache?'cache-missing':'missing';
+  if(!CL.ready)tryReady();
+}
+function applyRemote(c,items,m){
+  if(c==='records'){ // registros antigos buscados sob demanda continuam carregados
+    const keep=new Map();const old=db.records.filter(r=>r.ts<CL.winFrom&&CL.synced.records?.has(r.id));
+    old.forEach(r=>keep.set(r.id,CL.synced.records.get(r.id)));
+    db.records=reconcile(db.records,old.concat(items));CL.synced.records=new Map([...keep,...m]);
+  }else{db[c]=reconcile(db[c],items);CL.synced[c]=m}
+  if(c==='audit')db.audit.sort((a,b)=>b.ts-a.ts);
+  saveLocal();
+}
+function applySettings(s){try{db.settings={...defaults().settings,...JSON.parse(s)};saveLocal();applyBrand()}catch(e){}}
+function tryReady(){
+  if(CL.ready||!CL.started||!CL.user||!CLOUD_COLS.every(c=>CL.first[c])||CL.cfgState==null)return;
+  if(CL.cfgState==='cache-missing'){setCloudMsg('Aguardando internet para a primeira sincronização…');return}
+  if(CL.cfgState==='missing'){
+    // banco vazio: este é o primeiro aparelho, que envia os dados que já tem
+    CL.ready=true;CLOUD_COLS.forEach(c=>CL.synced[c]=new Map());CL.synced.config=null;
+    CL.loadedFrom=Math.min(CL.winFrom,...db.records.map(r=>r.ts));
+    audit('Banco de dados na nuvem','Primeira sincronização: dados deste aparelho enviados ao Firebase');save();
+    toast('Banco de dados criado com os dados deste aparelho.');
+  }else{
+    // banco já existe: ele passa a valer neste aparelho (a cópia antiga fica guardada)
+    if(!localStorage.getItem(MERGED_KEY)){try{localStorage.setItem(KEY+'.antes-da-nuvem',JSON.stringify(db))}catch(e){}}
+    CL.ready=true;
+    for(const c of CLOUD_COLS){const r=CL.remote[c];applyRemote(c,r.items,r.m)}
+    CL.synced.config=CL.remoteCfg;applySettings(CL.remoteCfg);
+    if(!db.users.some(u=>u.role==='MASTER')){db.users.unshift(defaults().users[0]);save()}
+    migrate5x2();
+  }
+  try{localStorage.setItem(MERGED_KEY,'1')}catch(e){}
+  updateAiChip();paintCloud();
+  if(view==='cloud'){const ses=getSession();if(ses){S.user=db.users.find(u=>u.id===ses.uid&&ustat(u)==='active')||null}
+    const h=CL.want;if(S.user&&Object.prototype.hasOwnProperty.call(PAGES,h))go('admin',h);else if(h==='login')go('login');else go('kiosk')}
+}
+/** Envia ao banco só o que mudou desde a última sincronização. */
+function cloudPush(){
+  if(!CL.ready||!CL.fs)return;
+  const F=CL.sdk;
+  for(const c of CLOUD_COLS){
+    const prev=CL.synced[c]||new Map(),cur=new Map();
+    for(const it of db[c]){if(!it||!it.id)continue;const s=JSON.stringify(it);cur.set(it.id,s);
+      if(prev.get(it.id)!==s)F.setDoc(F.doc(CL.fs,c,it.id),c==='records'?{d:s,t:it.ts}:{d:s}).catch(cloudErr)}
+    for(const id of prev.keys())if(!cur.has(id))F.deleteDoc(F.doc(CL.fs,c,id)).catch(cloudErr);
+    CL.synced[c]=cur;
+  }
+  const s=JSON.stringify(db.settings);
+  if(CL.synced.config!==s){CL.synced.config=s;F.setDoc(F.doc(CL.fs,'config','settings'),{d:s}).catch(cloudErr)}
+}
+/** Busca no banco os registros mais antigos que um relatório ou filtro precisa. */
+async function ensureRecords(fromK){
+  if(!CL.ready||!fromK||CL.loadingOld)return false;
+  const from=tzEpoch(fromK,'00:00:00');if(from>=CL.loadedFrom)return false;
+  CL.loadingOld=true;
+  try{const F=CL.sdk;const snap=await F.getDocs(F.query(F.collection(CL.fs,'records'),F.where('t','>=',from),F.where('t','<',CL.loadedFrom)));
+    const have=new Set(db.records.map(r=>r.id));
+    snap.docs.forEach(d=>{const s=d.data().d;try{const o=JSON.parse(s);if(o?.id&&!have.has(o.id)){db.records.push(o);CL.synced.records.set(o.id,s)}}catch(e){}});
+    CL.loadedFrom=from;saveLocal();return snap.size>0}
+  catch(e){cloudErr(e);return false}
+  finally{CL.loadingOld=false}
+}
+function refreshUI(){clearTimeout(CL.refreshT);CL.refreshT=setTimeout(()=>{
+  updateAiChip();
+  if(view==='kiosk'){renderFeed();return}
+  if(view!=='admin'||!S.user)return;
+  const typing=document.activeElement?.matches?.('#page input,#page textarea,#page select');
+  if($('#mdlRoot').children.length||typing)return;
+  const y=window.scrollY;route(A.page);window.scrollTo(0,y);
+},500)}
+function paintCloud(){
+  const c=$('#chipDb');if(!c)return;c.hidden=!CL.on;if(!CL.on)return;
+  const online=navigator.onLine!==false;
+  if(CL.ready&&online&&!CL.fromCache){c.className='chip ok';c.lastElementChild.textContent='Banco sincronizado'}
+  else if(CL.ready){c.className='chip warn';c.lastElementChild.textContent='Sem internet · salvo no aparelho'}
+  else{c.className='chip bad';c.lastElementChild.textContent='Banco desconectado'}
+}
+window.addEventListener('online',paintCloud);window.addEventListener('offline',paintCloud);
+$('#fCloud').addEventListener('submit',async ev=>{
+  ev.preventDefault();const err=$('#clErr'),btn=$('#clBtn');err.classList.remove('on');
+  const show=t=>{err.querySelector('span').textContent=t;err.classList.add('on')};
+  const em=$('#clEmail').value.trim(),pw=$('#clPass').value;
+  if(!em||!pw){show('Informe o e-mail e a senha da conta de conexão.');return}
+  btn.disabled=true;btn.lastChild.textContent='Conectando…';
+  try{await CL.sdk.signInWithEmailAndPassword(CL.auth,em,pw);$('#clPass').value=''}
+  catch(x){show(authMsg(x))}
+  finally{btn.disabled=false;btn.lastChild.textContent='Conectar este aparelho'}
+});
+$('#clRetry').onclick=()=>location.reload();
 
 /* ====================================================================
    INICIALIZAÇÃO
@@ -2021,11 +2228,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-eye]');if(
 setInterval(()=>{tickClock();if(S.user&&(view==='admin'||view==='change')&&!getSession())logout('Sessão expirada por inatividade.')},1000);
 setInterval(()=>{if(view==='kiosk')renderFeed()},30000);
 window.addEventListener('resize',()=>{if(view==='kiosk')bandH()});
-window.addEventListener('storage',e=>{if(e.key===KEY){load();if(view==='kiosk')renderFeed()}});
+window.addEventListener('storage',e=>{if(!CL.on&&e.key===KEY){load();if(view==='kiosk')renderFeed()}});
 // restaura sessão ativa (recarregar a página não exige novo login dentro do prazo)
-const ses=getSession();if(ses){S.user=db.users.find(u=>u.id===ses.uid&&ustat(u)==='active')||null}
 const h=location.hash.slice(1);
-if(S.user&&Object.prototype.hasOwnProperty.call(PAGES,h))go('admin',h);else if(h==='login')go('login');else go('kiosk');
+if(CL.on){CL.want=h;go('cloud');cloudInit()}
+else{const ses=getSession();if(ses){S.user=db.users.find(u=>u.id===ses.uid&&ustat(u)==='active')||null}
+  if(S.user&&Object.prototype.hasOwnProperty.call(PAGES,h))go('admin',h);else if(h==='login')go('login');else go('kiosk')}
 ensureModels().then(()=>{updateAiChip();const b=$('#aiBadge');if(b){b.className='badge '+(AI.state==='ready'?'ok':'bad');b.textContent=AI.state==='ready'?'Pronto':'Indisponível'}});
 }
 </script>
