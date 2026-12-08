@@ -1,5 +1,5 @@
 /* Service worker do PONTO GPF: deixa o app abrir rápido, instalar no celular e funcionar com internet fraca. */
-const VERSAO = 'pontogpf-v6';
+const VERSAO = 'pontogpf-v7';
 const APP = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './icons/icon-maskable-192.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 // reconhecimento facial: arquivos com versão fixa, guardados para não baixar de novo
@@ -15,7 +15,7 @@ const FB_FILES = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(VERSAO);
-    await c.addAll(APP);
+    await c.addAll(APP.map(u => new Request(u, { cache: 'reload' })));
     // se a internet falhar agora, esses arquivos são guardados no primeiro uso
     await Promise.all([...IA, ...FB_FILES].map(u => c.add(new Request(u, { mode: 'cors' })).catch(() => {})));
     await self.skipWaiting();
@@ -47,6 +47,7 @@ self.addEventListener('fetch', e => {
   }
   if (new URL(url).origin !== location.origin) return;
   // o próprio app: rede primeiro (pega atualizações), cache quando estiver sem internet
-  e.respondWith(fetch(req).then(resp => guardar(req, resp)).catch(async () =>
+  // cache: 'no-cache' confere com o servidor e evita receber uma versão antiga guardada pelo navegador
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then(resp => guardar(req, resp)).catch(async () =>
     (await caches.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
 });
