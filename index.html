@@ -265,22 +265,6 @@ textarea.inp{min-height:90px;padding:12px 14px;resize:vertical}
 .rules li.ok{color:var(--ok)}
 .rules svg{width:15px;height:15px}
 </style>
-<section id="v-cloud" class="view auth" aria-label="Conexão com o banco de dados">
-  <div class="glass auth-card">
-    <div class="brand"><svg class="logo" data-logo></svg><div><b data-sysname>PONTO GPF</b><small>Banco de dados</small></div></div>
-    <h1 id="clTitle">Sincronizando</h1>
-    <p id="clIntro">Os dados do ponto ficam guardados no banco de dados e neste aparelho.</p>
-    <form id="fCloud" novalidate hidden>
-      <label class="field"><span>E-mail da conta de conexão</span><input class="inp" id="clEmail" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
-      <label class="field"><span>Senha</span><div class="pw"><input class="inp" id="clPass" type="password" autocomplete="current-password"><button type="button" data-eye aria-label="Mostrar senha"><svg class="i" data-i="eye"></svg></button></div></label>
-      <div class="err" id="clErr"><svg class="i" data-i="alert"></svg><span></span></div>
-      <button class="btn pri" type="submit" id="clBtn"><svg class="i" data-i="db"></svg>Conectar este aparelho</button>
-    </form>
-    <div id="clWait" style="display:flex;gap:10px;align-items:center;color:var(--mute);font-weight:600;font-size:14px"><span class="dot" style="color:var(--brand)"></span><span id="clMsg">Conectando ao banco de dados…</span></div>
-    <button class="btn" id="clRetry" hidden style="width:100%;margin-top:12px"><svg class="i" data-i="refresh"></svg>Tentar novamente</button>
-    <div class="auth-foot"><span>Conexão feita uma vez por aparelho</span><button type="button" class="lnk" data-privacy>Aviso de Privacidade</button></div>
-  </div>
-</section>
 <section id="v-login" class="view auth" aria-label="Acesso administrativo">
   <div class="glass auth-card">
     <div class="brand"><svg class="logo" data-logo></svg><div><b data-sysname>PONTO GPF</b><small>Console administrativo</small></div></div>
@@ -994,6 +978,15 @@ async function doLogin(e){
   const un=$('#lgUser').value.trim().toUpperCase(),pw=$('#lgPass').value;
   const showErr=t=>{err.querySelector('span').textContent=t;err.classList.add('on')};
   if(!un||!pw){showErr('Informe usuário e senha.');return}
+  let semBanco=false;
+  if(CL.on&&!CL.user){ // primeira entrada neste aparelho: conecta ao banco com o mesmo usuário e senha
+    btn.disabled=true;btn.lastChild.textContent='Conectando ao banco…';
+    const r=await cloudConnect(un,pw);
+    if(r==='ok'){btn.lastChild.textContent='Sincronizando…';await waitReady(25000)}
+    else if(r==='net'){btn.disabled=false;btn.lastChild.textContent='Entrar';showErr('Sem internet: este aparelho ainda não está conectado ao banco de dados. Conecte-o à internet e entre de novo.');return}
+    else semBanco=true;
+    btn.disabled=false;btn.lastChild.textContent='Entrar';
+  }
   const u=db.users.find(x=>x.username===un);
   if(u&&u.lockUntil>Date.now()){showErr(`Acesso bloqueado por excesso de tentativas. Tente novamente em ${Math.ceil((u.lockUntil-Date.now())/60000)} min.`);return}
   btn.disabled=true;btn.lastChild.textContent='Verificando…';
@@ -1001,8 +994,9 @@ async function doLogin(e){
   try{const h=await pbkdf2(pw,u?u.salt:MASTER.salt,u?u.iter:MASTER.iter);ok=!!u&&safeEq(h,u.hash)}
   catch(x){showErr('Este navegador não oferece criptografia segura. Abra pelo Chrome/Edge atualizado.');btn.disabled=false;btn.lastChild.textContent='Entrar';return}
   btn.disabled=false;btn.lastChild.textContent='Entrar';
-  if(!ok){if(u){u.failed=(u.failed||0)+1;if(u.failed>=5){u.lockUntil=Date.now()+5*60000;u.failed=0}audit('Falha de login',un)}save();showErr(u&&u.lockUntil>Date.now()?'Muitas tentativas. Acesso bloqueado por 5 minutos.':'Usuário ou senha inválidos.');$('#lgPass').value='';$('#lgPass').focus();return}
+  if(!ok){if(u){u.failed=(u.failed||0)+1;if(u.failed>=5){u.lockUntil=Date.now()+5*60000;u.failed=0}audit('Falha de login',un)}save();showErr(u&&u.lockUntil>Date.now()?'Muitas tentativas. Acesso bloqueado por 5 minutos.':'Usuário ou senha inválidos.'+(CL.on&&!CL.user?' Neste aparelho ainda não conectado ao banco, a primeira entrada deve ser da administradora MASTER.':''));$('#lgPass').value='';$('#lgPass').focus();return}
   u.failed=0;u.lockUntil=0;
+  if(semBanco&&u.role==='MASTER')toast('Entrou com os dados deste aparelho. Ele não foi conectado ao banco: a senha não confere com a conta '+cloudEmail(un)+' do Firebase.','warn');
   const st=ustat(u);
   if(st!=='active'){audit('Acesso negado',`${un} · ${st}`);save();$('#lgPass').value='';showErr(st==='pending'?'Seu cadastro está aguardando a aprovação da administradora MASTER.':st==='rejected'?'Sua solicitação de cadastro foi recusada. Procure a administradora MASTER.':st==='blocked'?'Seu acesso foi bloqueado pela administradora MASTER.':'Usuário desativado. Procure a administradora MASTER.');return}
   if(u.role!=='MASTER'&&!db.companies.some(c=>c.id===u.companyId&&c.active)){save();showErr('A empresa vinculada a este usuário está inativa. Procure a administradora MASTER.');return}
@@ -1026,6 +1020,7 @@ async function doChange(e){
   if(n1!==n2){showErr('A confirmação não confere com a nova senha.');return}
   if(safeEq(await pbkdf2(n1.toUpperCase(),MASTER.salt,MASTER.iter),MASTER.hash)||(await pbkdf2(n1,u.salt,u.iter))===u.hash){showErr('A nova senha deve ser diferente da senha atual.');return}
   const salt=newSalt();u.salt=salt;u.iter=210000;u.hash=await pbkdf2(n1,salt,u.iter);u.mustChange=false;u.pwChangedAt=Date.now();
+  await cloudPassword(u.username,cur,n1);
   audit('Senha alterada',u.username);save();['#chCur','#chNew','#chNew2'].forEach(s=>$(s).value='');
   toast('Senha atualizada com segurança.');go('admin');
 }
@@ -1035,7 +1030,6 @@ async function doChange(e){
    ==================================================================== */
 let view='';
 function go(v,page){
-  if(CL.on&&!CL.ready&&v!=='cloud'){if(v==='admin'&&page)CL.want=page;else if(v==='login')CL.want='login';v='cloud'}
   if(view==='signup'&&v!=='signup'&&suBio)suBio.stop();
   if(v!=='kiosk'&&view==='kiosk')stopKiosk();
   if((v==='admin'||v==='change')&&!S.user){v='login'}
@@ -1043,12 +1037,11 @@ function go(v,page){
   view=v;$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));
   document.documentElement.dataset.theme=v==='admin'?db.settings.theme:'dark';
   if(v==='kiosk'){startKiosk();paintCloud()}
-  if(v==='cloud')cloudView();
   if(v==='signup')openSignup();
   if(v==='login'){$('#lgErr').classList.remove('on');if(!IS_MOBILE)setTimeout(()=>$('#lgUser').focus(),50)}
   if(v==='change'){const first=S.user.mustChange;$('#chCurWrap').style.display=first?'none':'';$('#chIntro').textContent=first?'Por segurança, a senha inicial precisa ser alterada no primeiro acesso.':'Confirme sua senha atual e defina a nova.';paintRules();$('#chErr').classList.remove('on');if(!IS_MOBILE)setTimeout(()=>$(first?'#chNew':'#chCur').focus(),50)}
   if(v==='admin'){$('#meName').textContent=S.user.name||S.user.username;$('#meRole').textContent=isMaster()?'MASTER · acesso total':coName(S.user.companyId);document.body.classList.toggle('role-user',!isMaster());$('#meAv').textContent=initials(S.user.name||S.user.username);$('#btnTheme').innerHTML=ic(db.settings.theme==='dark'?'sun':'moon');route(page||A.page||'dashboard')}
-  try{if(v!=='cloud')history.replaceState(null,'',v==='kiosk'?location.pathname:'#'+(v==='admin'?(page||A.page||'dashboard'):v))}catch(e){}
+  try{history.replaceState(null,'',v==='kiosk'?location.pathname:'#'+(v==='admin'?(page||A.page||'dashboard'):v))}catch(e){}
 }
 function applyBrand(){$$('[data-sysname]').forEach(x=>x.textContent=db.settings.sysName||'PONTO GPF');if(view==='kiosk'&&!K.paused)idleBand()}
 function tickClock(){
@@ -1894,7 +1887,7 @@ R.settings=()=>{
    <div class="set-row"><div><b>Encerrar sessão por inatividade</b><p>Minutos sem uso até exigir novo login</p></div><div class="ctl"><select class="inp" id="sSess" style="width:140px">${[10,15,30,60,120].map(n=>`<option value="${n}" ${s.sessionMin===n?'selected':''}>${n} min</option>`).join('')}</select></div></div>
    <div class="set-row"><div><b>Bloqueio por tentativas</b><p>5 senhas erradas bloqueiam o usuário por 5 minutos</p></div><div class="ctl"><span class="badge ok">Ativo</span></div></div></div>`}
   if(A.setTab==='data')body=`<div class="glass panel"><header><div><h3>Backup e dados</h3><p>${CL.on?'Os dados ficam no banco de dados Firebase e em cópia neste aparelho':'Os dados ficam neste navegador. Exporte backups com frequência'}</p></div></header>
-   ${CL.on?`<div class="set-row"><div><b>Banco de dados na nuvem</b><p>${CL.user?'Aparelho conectado como '+esc(CL.user.email)+' · projeto ponto-gpf (São Paulo)':'Aparelho não conectado'}${CL.ready?(CL.fromCache?' · sem internet agora: as alterações são enviadas quando a conexão voltar':' · sincronizado'):''}</p></div><div class="ctl">${CL.user?`<button class="btn danger" data-act="cloudOut" data-master>${ic('logout')}Desconectar aparelho</button>`:''}</div></div>`:''}
+   ${CL.on?`<div class="set-row"><div><b>Banco de dados na nuvem</b><p>${CL.user?'Aparelho conectado como '+esc(CL.user.email)+' · projeto ponto-gpf (São Paulo)':'Aparelho ainda não conectado. Ele se conecta sozinho quando a administradora MASTER entrar no sistema neste aparelho'}${CL.ready?(CL.fromCache?' · sem internet agora: as alterações são enviadas quando a conexão voltar':' · sincronizado'):''}</p></div><div class="ctl">${CL.user?`<button class="btn danger" data-act="cloudOut" data-master>${ic('logout')}Desconectar aparelho</button>`:''}</div></div>`:''}
    <div class="set-row"><div><b>Exportar backup completo</b><p>Arquivo JSON com empresas, colaboradores, biometrias, registros e configurações</p></div><div class="ctl"><button class="btn pri" data-act="backup" data-master>${ic('download')}Exportar</button></div></div>
    <div class="set-row"><div><b>Restaurar backup</b><p>Substitui todos os dados atuais pelo conteúdo do arquivo</p></div><div class="ctl"><button class="btn" data-act="restore" data-master>${ic('upload')}Importar</button></div></div>
    <div class="set-row"><div><b>Dados de demonstração</b><p>${db.employees.some(e=>e.demo)?'Há colaboradores de demonstração cadastrados':'Gera colaboradores e 3 semanas de registros fictícios'}</p></div><div class="ctl">${db.employees.some(e=>e.demo)?`<button class="btn danger" data-act="undemo" data-master>${ic('trash')}Remover demonstração</button>`:`<button class="btn" data-act="demo" data-master>${ic('db')}Gerar</button>`}</div></div>
@@ -1976,7 +1969,7 @@ $('#page').addEventListener('click',async ev=>{
     case 'applyTime':{const d=$('#sD').value,t=$('#sT').value;if(!d||!t){toast('Informe data e hora.','warn');break}const target=tzEpoch(d,t.length===5?t+':00':t);
       const r=await confirmBox({title:'Ajustar relógio do sistema',text:`Os próximos registros usarão ${fDK(d)} ${t.length===5?t+':00':t} como horário atual (${TZ()}).`,ok:'Aplicar ajuste'});if(r){db.settings.offsetMs=target-Date.now();audit('Data/hora ajustada',`Diferença de ${Math.round(db.settings.offsetMs/1000)} s`);save();toast('Relógio ajustado.');route('settings')}break}
     case 'resetTime':db.settings.offsetMs=0;audit('Data/hora sincronizada','Relógio do computador');save();toast('Relógio sincronizado com o computador.');route('settings');break;
-    case 'cloudOut':{const r=await confirmBox({title:'Desconectar este aparelho',text:'O aparelho deixa de receber e enviar dados ao banco até ser conectado de novo com a conta de conexão. Os dados no banco não são apagados.',ok:'Desconectar',danger:true});if(r){audit('Banco de dados na nuvem','Aparelho desconectado');save();CL.ready=false;stopSync();S.user=null;try{sessionStorage.removeItem(SKEY)}catch(e){}await CL.sdk.signOut(CL.auth);go('cloud')}break}
+    case 'cloudOut':{const r=await confirmBox({title:'Desconectar este aparelho',text:'O aparelho deixa de receber e enviar dados ao banco até ser conectado de novo com a conta de conexão. Os dados no banco não são apagados.',ok:'Desconectar',danger:true});if(r){audit('Banco de dados na nuvem','Aparelho desconectado');save();CL.ready=false;stopSync();await CL.sdk.signOut(CL.auth);logout('Aparelho desconectado do banco de dados.')}break}
     case 'chPw':go('change');break;
     case 'installApp':installApp();break;
     case 'copyLink':{const l=appLink();try{await navigator.clipboard.writeText(l);toast('Link copiado.')}catch(x){const i=$('#appLink');i.select();toast('Selecione e copie o link.','info')}break}
@@ -2016,16 +2009,6 @@ function reconcile(arr,items){
   const byId=new Map((arr||[]).filter(Boolean).map(o=>[o.id,o]));
   return items.map(it=>{const o=byId.get(it.id);if(!o)return it;for(const k of Object.keys(o))if(!(k in it))delete o[k];Object.assign(o,it);return o});
 }
-function cloudView(){
-  if(view!=='cloud')return;
-  const form=$('#fCloud'),wait=$('#clWait'),retry=$('#clRetry');
-  const needLogin=!!CL.auth&&!CL.user&&!CL.err;
-  form.hidden=!needLogin;wait.hidden=needLogin||!!CL.err;retry.hidden=!CL.err;
-  $('#clTitle').textContent=needLogin?'Conectar ao banco de dados':CL.err?'Sem conexão com o banco':'Sincronizando';
-  $('#clIntro').textContent=needLogin?'Digite a conta de conexão criada no Firebase. Isso é feito uma vez em cada aparelho (terminal da loja ou celular da administração).':CL.err||'Os dados do ponto ficam guardados no banco de dados e neste aparelho.';
-  $('#clMsg').textContent=CL.msg;
-}
-function setCloudMsg(t){CL.msg=t;cloudView()}
 function authMsg(x){const c=x?.code||'';
   if(/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c))return 'E-mail ou senha incorretos.';
   if(/too-many-requests/.test(c))return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
@@ -2042,21 +2025,19 @@ function cloudErr(e){
   else toast('Falha ao falar com o banco de dados: '+(e?.code||e?.message||'erro'),'warn');
 }
 async function cloudInit(){
-  setCloudMsg('Conectando ao banco de dados…');
   await sdkReady;
-  if(!window.FBSDK){CL.err='Não foi possível carregar o Firebase. Verifique a internet e toque em Tentar novamente.';cloudView();return}
+  if(!window.FBSDK){CL.err='Firebase não carregou (sem internet).';paintCloud();return}
   const F=CL.sdk=window.FBSDK;
   const app=F.initializeApp(FIREBASE_CONFIG);
   CL.auth=F.getAuth(app);
   try{CL.fs=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}
   catch(e){CL.fs=F.getFirestore(app)}
-  F.onAuthStateChanged(CL.auth,u=>{CL.user=u;if(u)startSync();else{stopSync();if(view!=='cloud')go('cloud');cloudView()}});
+  F.onAuthStateChanged(CL.auth,u=>{CL.user=u;if(u)startSync();else stopSync();paintCloud()});
 }
 function startSync(){
   if(CL.started)return;
   Object.assign(CL,{started:true,ready:false,first:{},remote:{},cfgState:null,synced:{}});
   CL.winFrom=CL.loadedFrom=Date.now()-REC_WINDOW_DAYS*864e5;
-  setCloudMsg('Sincronizando os dados…');
   const F=CL.sdk;
   for(const c of CLOUD_COLS){
     const ref=c==='records'?F.query(F.collection(CL.fs,'records'),F.where('t','>=',CL.winFrom)):F.collection(CL.fs,c);
@@ -2096,7 +2077,7 @@ function applyRemote(c,items,m){
 function applySettings(s){try{db.settings={...defaults().settings,...JSON.parse(s)};saveLocal();applyBrand()}catch(e){}}
 function tryReady(){
   if(CL.ready||!CL.started||!CL.user||!CLOUD_COLS.every(c=>CL.first[c])||CL.cfgState==null)return;
-  if(CL.cfgState==='cache-missing'){setCloudMsg('Aguardando internet para a primeira sincronização…');return}
+  if(CL.cfgState==='cache-missing')return; // aguarda internet para a primeira sincronização
   if(CL.cfgState==='missing'){
     // banco vazio: este é o primeiro aparelho, que envia os dados que já tem
     CL.ready=true;CLOUD_COLS.forEach(c=>CL.synced[c]=new Map());CL.synced.config=null;
@@ -2105,17 +2086,42 @@ function tryReady(){
     toast('Banco de dados criado com os dados deste aparelho.');
   }else{
     // banco já existe: ele passa a valer neste aparelho (a cópia antiga fica guardada)
-    if(!localStorage.getItem(MERGED_KEY)){try{localStorage.setItem(KEY+'.antes-da-nuvem',JSON.stringify(db))}catch(e){}}
+    const first=!localStorage.getItem(MERGED_KEY);
+    const localRecs=first?db.records.slice():[],localAud=first?db.audit.slice():[];
+    if(first){try{localStorage.setItem(KEY+'.antes-da-nuvem',JSON.stringify(db))}catch(e){}}
     CL.ready=true;
     for(const c of CLOUD_COLS){const r=CL.remote[c];applyRemote(c,r.items,r.m)}
+    if(first){ // pontos batidos neste aparelho antes da conexão também vão para o banco
+      const emps=new Set(db.employees.map(e=>e.id)),hr=new Set(db.records.map(r=>r.id)),ha=new Set(db.audit.map(a=>a.id));
+      const addR=localRecs.filter(r=>!hr.has(r.id)&&emps.has(r.empId)),addA=localAud.filter(a=>!ha.has(a.id));
+      if(addR.length||addA.length){db.records.push(...addR);db.audit.push(...addA);db.audit.sort((a,b)=>b.ts-a.ts);save()}
+    }
     CL.synced.config=CL.remoteCfg;applySettings(CL.remoteCfg);
     if(!db.users.some(u=>u.role==='MASTER')){db.users.unshift(defaults().users[0]);save()}
     migrate5x2();
   }
   try{localStorage.setItem(MERGED_KEY,'1')}catch(e){}
-  updateAiChip();paintCloud();
-  if(view==='cloud'){const ses=getSession();if(ses){S.user=db.users.find(u=>u.id===ses.uid&&ustat(u)==='active')||null}
-    const h=CL.want;if(S.user&&Object.prototype.hasOwnProperty.call(PAGES,h))go('admin',h);else if(h==='login')go('login');else go('kiosk')}
+  updateAiChip();paintCloud();refreshUI();
+  (CL.waiters||[]).splice(0).forEach(f=>f(true));
+}
+function waitReady(ms){return new Promise(r=>{if(CL.ready)return r(true);(CL.waiters=CL.waiters||[]).push(r);setTimeout(()=>r(false),ms)})}
+/** Conta do banco ligada ao usuário do sistema: JESSICA -> jessica@pontogpf.app (criada no Firebase › Authentication). */
+const cloudEmail=un=>String(un||'').toLowerCase().replace(/[^a-z0-9._-]/g,'')+'@pontogpf.app';
+async function cloudConnect(un,pw){
+  for(let i=0;i<40&&!CL.auth&&!CL.err;i++)await sleep(200);
+  if(!CL.auth)return 'nosdk';
+  try{await CL.sdk.signInWithEmailAndPassword(CL.auth,cloudEmail(un),pw);audit('Banco de dados na nuvem','Aparelho conectado por '+un);return 'ok'}
+  catch(x){return /network-request-failed/.test(x?.code||'')?'net':'bad'}
+}
+/** Mantém a senha da conta do banco igual à do sistema quando ela é trocada. */
+async function cloudPassword(un,cur,nova){
+  const cu=CL.auth?.currentUser;if(!cu||cu.email!==cloudEmail(un))return;
+  const F=CL.sdk;
+  try{await F.updatePassword(cu,nova)}
+  catch(x){
+    try{if(!cur)throw x;await F.reauthenticateWithCredential(cu,F.EmailAuthProvider.credential(cu.email,cur));await F.updatePassword(cu,nova)}
+    catch(y){toast('A senha do sistema foi trocada, mas a da conta '+cu.email+' no Firebase não. Troque também em Firebase › Authentication.','warn')}
+  }
 }
 /** Envia ao banco só o que mudou desde a última sincronização. */
 function cloudPush(){
@@ -2156,20 +2162,9 @@ function paintCloud(){
   const online=navigator.onLine!==false;
   if(CL.ready&&online&&!CL.fromCache){c.className='chip ok';c.lastElementChild.textContent='Banco sincronizado'}
   else if(CL.ready){c.className='chip warn';c.lastElementChild.textContent='Sem internet · salvo no aparelho'}
-  else{c.className='chip bad';c.lastElementChild.textContent='Banco desconectado'}
+  else{c.className='chip bad';c.lastElementChild.textContent=CL.user?'Conectando ao banco…':'Banco não conectado'}
 }
 window.addEventListener('online',paintCloud);window.addEventListener('offline',paintCloud);
-$('#fCloud').addEventListener('submit',async ev=>{
-  ev.preventDefault();const err=$('#clErr'),btn=$('#clBtn');err.classList.remove('on');
-  const show=t=>{err.querySelector('span').textContent=t;err.classList.add('on')};
-  const em=$('#clEmail').value.trim(),pw=$('#clPass').value;
-  if(!em||!pw){show('Informe o e-mail e a senha da conta de conexão.');return}
-  btn.disabled=true;btn.lastChild.textContent='Conectando…';
-  try{await CL.sdk.signInWithEmailAndPassword(CL.auth,em,pw);$('#clPass').value=''}
-  catch(x){show(authMsg(x))}
-  finally{btn.disabled=false;btn.lastChild.textContent='Conectar este aparelho'}
-});
-$('#clRetry').onclick=()=>location.reload();
 
 /* ====================================================================
    INICIALIZAÇÃO
@@ -2230,10 +2225,10 @@ setInterval(()=>{if(view==='kiosk')renderFeed()},30000);
 window.addEventListener('resize',()=>{if(view==='kiosk')bandH()});
 window.addEventListener('storage',e=>{if(!CL.on&&e.key===KEY){load();if(view==='kiosk')renderFeed()}});
 // restaura sessão ativa (recarregar a página não exige novo login dentro do prazo)
+const ses=getSession();if(ses){S.user=db.users.find(u=>u.id===ses.uid&&ustat(u)==='active')||null}
 const h=location.hash.slice(1);
-if(CL.on){CL.want=h;go('cloud');cloudInit()}
-else{const ses=getSession();if(ses){S.user=db.users.find(u=>u.id===ses.uid&&ustat(u)==='active')||null}
-  if(S.user&&Object.prototype.hasOwnProperty.call(PAGES,h))go('admin',h);else if(h==='login')go('login');else go('kiosk')}
+if(S.user&&Object.prototype.hasOwnProperty.call(PAGES,h))go('admin',h);else if(h==='login')go('login');else go('kiosk');
+if(CL.on)cloudInit(); // conecta ao banco em segundo plano, se o aparelho já foi conectado
 ensureModels().then(()=>{updateAiChip();const b=$('#aiBadge');if(b){b.className='badge '+(AI.state==='ready'?'ok':'bad');b.textContent=AI.state==='ready'?'Pronto':'Indisponível'}});
 }
 </script>
