@@ -665,7 +665,7 @@ function defaults(){
     users:[{id:uid(),username:MASTER.username,name:'Jessica',role:'MASTER',perms:['*'],salt:MASTER.salt,hash:MASTER.hash,iter:MASTER.iter,mustChange:true,createdAt:t,lastLogin:null,failed:0,lockUntil:0,pwChangedAt:null}],
     companies:[{id:uid(),name:'GPF Matriz',cnpj:'',city:'',active:true,createdAt:t}],
     employees:[],records:[],audit:[],schedules:[],
-    settings:{sysName:'PONTO GPF',welcome:'Bem-vindo',welcomeMsg:'Olhe para a câmera. O registro é feito automaticamente em menos de 2 segundos.',threshold:.5,confirmFrames:2,cooldownMin:2,allowId:true,sound:true,lateTol:10,tz:'America/Sao_Paulo',offsetMs:0,sessionMin:30,theme:'dark',requirePin:false,nsr:0,lastBackup:null}};
+    settings:{sysName:'PONTO GPF',welcome:'Bem-vindo',welcomeMsg:'Olhe para a câmera. O registro é feito automaticamente em menos de 2 segundos.',threshold:.5,confirmFrames:2,cooldownMin:2,allowId:true,sound:true,lateTol:10,tz:'America/Sao_Paulo',offsetMs:0,sessionMin:30,theme:'dark',requirePin:false,nsr:0,lastBackup:null,masterEmails:['jessica.simoes@santosmedica.com']}};
 }
 function load(){
   let raw=null;try{raw=localStorage.getItem(KEY)}catch(e){}
@@ -1008,7 +1008,9 @@ async function doLogin(e){
 }
 /** Entrada com o e-mail e a senha da conta do banco (Firebase › Authentication): conecta o aparelho e abre o console como MASTER. */
 const CLOUD_LOGIN_KEY='pontogpf.cloud.login';
+const masterEmails=()=>{const l=db.settings&&db.settings.masterEmails;return Array.isArray(l)&&l.length?l:defaults().settings.masterEmails};
 async function loginComEmail(email,pw,btn,showErr){
+  if(!masterEmails().includes(email)){audit('Falha de login',email+' · e-mail sem acesso MASTER');save();$('#lgPass').value='';showErr('Este e-mail não tem acesso MASTER. Use o e-mail MASTER definido em Configurações › Segurança.');return}
   const fim=()=>{btn.disabled=false;btn.lastChild.textContent='Entrar'};
   btn.disabled=true;btn.lastChild.textContent='Conectando ao banco…';
   let r='nosdk';
@@ -1114,7 +1116,7 @@ const SC={
   recs:()=>{if(isMaster())return db.records;const ids=new Set(SC.emps().map(e=>e.id));return db.records.filter(r=>ids.has(r.empId))}
 };
 const MASTER_PAGES=new Set(['companies','settings','users','schedules']);
-const MASTER_ACTS=new Set(['goSignup','reviewEmp','rejectEmp','newEmp','editEmp','delEmp','newCo','editCo','delCo','newRec','editRec','delRec','demo','undemo','backup','restore','wipeRec','saveGeneral','saveFace','applyTime','resetTime','newUser','editUser','delUser','approveUser','blockUser','activateUser','deactivateUser','newSch','editSch','dupSch','delSch','schedEmp','load5x2','assoc5x2','cloudOut']);
+const MASTER_ACTS=new Set(['saveMasterEmail','goSignup','reviewEmp','rejectEmp','newEmp','editEmp','delEmp','newCo','editCo','delCo','newRec','editRec','delRec','demo','undemo','backup','restore','wipeRec','saveGeneral','saveFace','applyTime','resetTime','newUser','editUser','delUser','approveUser','blockUser','activateUser','deactivateUser','newSch','editSch','dupSch','delSch','schedEmp','load5x2','assoc5x2','cloudOut']);
 function labelStacks(root){$$('table.stack',root).forEach(t=>{if(!t.tHead)return;const hs=[...t.tHead.rows[0].cells].map(c=>c.textContent.trim());[...t.tBodies[0].rows].forEach(r=>[...r.cells].forEach((c,i)=>c.dataset.l=hs[i]||''))})}
 
 /* ---------- cálculos de jornada ---------- */
@@ -1917,7 +1919,10 @@ R.settings=()=>{
    <li><div><div class="n">Senha</div><div class="s">Alterada em ${u.pwChangedAt?fDate(u.pwChangedAt):'—'} · PBKDF2-SHA256, ${u.iter.toLocaleString('pt-BR')} iterações, salt aleatório de 128 bits</div></div><div class="r"><button class="btn sm" data-act="chPw">${ic('key')}Alterar senha</button></div></li>
    <li><div><div class="n">Permissões</div><div class="s">Colaboradores · Empresas · Configurações · Data e hora · Registros · Relatórios · Exportação · Auditoria</div></div></li></ul>
    <div class="set-row"><div><b>Encerrar sessão por inatividade</b><p>Minutos sem uso até exigir novo login</p></div><div class="ctl"><select class="inp" id="sSess" style="width:140px">${[10,15,30,60,120].map(n=>`<option value="${n}" ${s.sessionMin===n?'selected':''}>${n} min</option>`).join('')}</select></div></div>
-   <div class="set-row"><div><b>Bloqueio por tentativas</b><p>5 senhas erradas bloqueiam o usuário por 5 minutos</p></div><div class="ctl"><span class="badge ok">Ativo</span></div></div></div>`}
+   <div class="set-row"><div><b>Bloqueio por tentativas</b><p>5 senhas erradas bloqueiam o usuário por 5 minutos</p></div><div class="ctl"><span class="badge ok">Ativo</span></div></div></div>
+   <div class="glass panel" style="margin-top:16px"><header><div><h3>Acesso MASTER pelo Firebase</h3><p>E-mail cadastrado em Firebase › Authentication. Na engrenagem, este e-mail e a senha dele dão acesso MASTER completo: configurações, cadastros, registros e relatórios</p></div><span class="badge ok">${ic('shield')}Somente MASTER</span></header>
+   <div class="set-row"><div><b>E-mail MASTER</b><p>A senha é a cadastrada no Firebase e é conferida por ele; não fica guardada no sistema. Mais de um e-mail: separe por vírgula</p></div><div class="ctl"><input class="inp" id="sMasterEm" type="email" autocapitalize="none" spellcheck="false" value="${esc(masterEmails().join(', '))}" style="width:320px"></div></div>
+   <footer style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn pri" data-act="saveMasterEmail">${ic('check')}Salvar e-mail MASTER</button></footer></div>`}
   if(A.setTab==='data')body=`<div class="glass panel"><header><div><h3>Backup e dados</h3><p>${CL.on?'Os dados ficam no banco de dados Firebase e em cópia neste aparelho':'Os dados ficam neste navegador. Exporte backups com frequência'}</p></div></header>
    ${CL.on?`<div class="set-row"><div><b>Banco de dados na nuvem</b><p>${CL.user?'Conexão automática ativa'+(CL.user.email?' · conta '+esc(CL.user.email):'')+' · projeto ponto-gpf (São Paulo)':'Conectando automaticamente ao banco…'}${CL.ready?(CL.fromCache?' · sem internet agora: as alterações são enviadas quando a conexão voltar':' · sincronizado'):''}</p></div><div class="ctl">${CL.user?``:''}</div></div>`:''}
    <div class="set-row"><div><b>Exportar backup completo</b><p>Arquivo JSON com empresas, colaboradores, biometrias, registros e configurações</p></div><div class="ctl"><button class="btn pri" data-act="backup" data-master>${ic('download')}Exportar</button></div></div>
@@ -1996,6 +2001,9 @@ $('#page').addEventListener('click',async ev=>{
         const r=await confirmBox({title:'Restaurar backup',text:`O arquivo contém ${d.employees.length} colaboradores e ${d.records.length} registros. Os dados atuais serão substituídos.`,ok:'Restaurar',danger:true,typeWord:'RESTAURAR'});if(!r)return;
         const me=S.user.username;db=d;load();migrate5x2();S.user=db.users.find(u=>u.username===me)||null;audit('Backup restaurado',file.name);save();toast('Backup restaurado.');if(!S.user){logout('Faça login novamente.')}else route('settings')}catch(x){toast('Arquivo de backup inválido.','err')}};fi.click();break}
     case 'wipeRec':{const r=await confirmBox({title:'Apagar todos os registros',text:`${db.records.length} registros serão apagados definitivamente.`,ok:'Apagar tudo',danger:true,reason:true,typeWord:'APAGAR'});if(r){const n=db.records.length;db.records=[];audit('Registros apagados',`${n} registros · ${r.reason}`);save();toast('Registros apagados.');route('settings')}break}
+    case 'saveMasterEmail':{const l=$('#sMasterEm').value.split(/[,;\s]+/).map(x=>x.trim().toLowerCase()).filter(Boolean);
+      if(!l.length||l.some(x=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))){toast('Informe um e-mail válido.','err');break}
+      db.settings.masterEmails=l;audit('Acesso MASTER','E-mail MASTER: '+l.join(', '));save();toast('E-mail MASTER salvo.');route('settings');break}
     case 'saveGeneral':{const s=db.settings;s.sysName=$('#sName').value.trim()||'PONTO GPF';s.welcome=$('#sWel').value.trim()||'Bem-vindo';s.welcomeMsg=$('#sMsg').value.trim();audit('Configurações gerais','Atualizadas');save();applyBrand();toast('Configurações salvas.');route('settings');break}
     case 'saveFace':{const s=db.settings;s.threshold=+$('#sThr').value;s.confirmFrames=+$('#sConf').value;s.cooldownMin=Math.max(0,Math.min(60,+$('#sCd').value||0));s.lateTol=Math.max(0,Math.min(60,+$('#sLate').value||0));s.sound=$('#sSound').checked;audit('Reconhecimento facial',`limiar ${s.threshold} · confirmações ${s.confirmFrames} · intervalo ${s.cooldownMin} min`);save();applyBrand();toast('Configurações salvas.');break}
     case 'applyTime':{const d=$('#sD').value,t=$('#sT').value;if(!d||!t){toast('Informe data e hora.','warn');break}const target=tzEpoch(d,t.length===5?t+':00':t);
@@ -2148,7 +2156,7 @@ function tryReady(){
 }
 function waitReady(ms){return new Promise(r=>{if(CL.ready)return r(true);(CL.waiters=CL.waiters||[]).push(r);setTimeout(()=>r(false),ms)})}
 /** Conta do banco (Firebase › Authentication) ligada a cada usuário do sistema; usa a mesma senha do sistema. */
-const CLOUD_ACCOUNTS={JESSICA:'lojas@santosmedica.com'};
+const CLOUD_ACCOUNTS={JESSICA:'jessica.simoes@santosmedica.com'};
 const cloudEmail=un=>CLOUD_ACCOUNTS[String(un||'').toUpperCase()]||String(un||'').toLowerCase().replace(/[^a-z0-9._-]/g,'')+'@pontogpf.app';
 async function cloudConnect(un,pw){
   for(let i=0;i<40&&!CL.auth&&!CL.err;i++)await sleep(200);
