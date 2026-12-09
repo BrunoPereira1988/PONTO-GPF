@@ -123,6 +123,10 @@ textarea.inp{min-height:90px;padding:12px 14px;resize:vertical}
 .brand small{display:block;color:var(--mute);font-size:12px;font-weight:600}
 .view{display:none;min-height:100vh}
 .view.on{display:block}
+.mk{display:inline-flex;align-items:center;gap:5px;margin:0 8px 4px 0;padding:3px 8px;border-radius:8px;background:var(--field);font-weight:600;white-space:nowrap}
+.mk small{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.03em}
+.mk.in small{color:var(--ok)}.mk.out small{color:var(--warn)}.mk.ed{color:var(--info)}.mk svg{width:13px;height:13px;opacity:.7}
+.obs{display:flex;gap:6px;align-items:flex-start;margin-top:6px;font-size:12.5px;color:var(--mute);max-width:320px}.obs svg{width:14px;height:14px;flex:none;margin-top:1px}
 </style>
 </head>
 <body>
@@ -1111,7 +1115,7 @@ const SC={
   recs:()=>{if(isMaster())return db.records;const ids=new Set(SC.emps().map(e=>e.id));return db.records.filter(r=>ids.has(r.empId))}
 };
 const MASTER_PAGES=new Set(['companies','settings','users','schedules']);
-const MASTER_ACTS=new Set(['saveMasterEmail','goSignup','reviewEmp','rejectEmp','newEmp','editEmp','delEmp','newCo','editCo','delCo','newRec','editRec','delRec','demo','undemo','backup','restore','wipeRec','saveGeneral','saveFace','applyTime','resetTime','newUser','editUser','delUser','approveUser','blockUser','activateUser','deactivateUser','newSch','editSch','dupSch','delSch','schedEmp','load5x2','assoc5x2','cloudOut']);
+const MASTER_ACTS=new Set(['dayEdit','saveMasterEmail','goSignup','reviewEmp','rejectEmp','newEmp','editEmp','delEmp','newCo','editCo','delCo','newRec','editRec','delRec','demo','undemo','backup','restore','wipeRec','saveGeneral','saveFace','applyTime','resetTime','newUser','editUser','delUser','approveUser','blockUser','activateUser','deactivateUser','newSch','editSch','dupSch','delSch','schedEmp','load5x2','assoc5x2','cloudOut']);
 function labelStacks(root){$$('table.stack',root).forEach(t=>{if(!t.tHead)return;const hs=[...t.tHead.rows[0].cells].map(c=>c.textContent.trim());[...t.tBodies[0].rows].forEach(r=>[...r.cells].forEach((c,i)=>c.dataset.l=hs[i]||''))})}
 
 /* ---------- cálculos de jornada ---------- */
@@ -1623,10 +1627,14 @@ function recDialog(id){
 function csv(rows){return '﻿'+rows.map(r=>r.map(v=>{v=String(v??'');return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(';')).join('\r\n')}
 
 /* ---------- relatórios ---------- */
+const empStart=e=>e.createdAt?dayKey(e.createdAt):null;
+const dayNote=(e,k)=>(e.dayNotes&&e.dayNotes[k])||'';
 function mirror(emp,from,to){
-  const today=dayKey(now());const rows=[];let tw=0,te=0,tl=0,abs=0;
+  const today=dayKey(now());const rows=[];let tw=0,te=0,tl=0,abs=0;const ini=empStart(emp);
   for(let k=from;k<=to;k=addDays(k,1)){
-    const recs=dayRecs(emp.id,k),wd=wdOf(k),p=plan(emp,k),work=!!p.day;const exp=work?planExp(p):0;
+    const recs=dayRecs(emp.id,k),wd=wdOf(k);
+    if(ini&&k<ini&&!recs.length){rows.push({k,wd,p:{day:null,origin:'pre'},work:false,recs,wm:0,exp:0,bal:0,occ:['Antes do cadastro'],future:true,note:dayNote(emp,k)});continue}
+    const p=plan(emp,k),work=!!p.day;const exp=work?planExp(p):0;
     const wm=workedMin(recs),late=work?lateMin(emp,recs):0;let occ=[];
     if(p.origin==='exc')occ.push(work?'Horário alterado':'Folga (exceção)');
     if(work&&!recs.length&&k<today)occ.push('Falta'),abs++;
@@ -1636,11 +1644,11 @@ function mirror(emp,from,to){
     if(recs.some(r=>r.edited))occ.push('Ajuste manual');
     const past=k<today,isToday=k===today;if(past||isToday){tw+=wm;tl+=late}if(past)te+=exp;
     if(isToday&&recs.length)occ.unshift('Em andamento');
-    rows.push({k,wd,p,work,recs,wm,exp:k<=today?exp:0,bal:past?wm-exp:0,occ,future:!past||(!exp&&!wm)});
+    rows.push({k,wd,p,work,recs,wm,exp:k<=today?exp:0,bal:past?wm-exp:0,occ,future:!past||(!exp&&!wm),note:[p.exc?.note,dayNote(emp,k)].filter(Boolean).join(' · ')});
   }
   return {rows,tw,te,tl,abs};
 }
-const prevTxt=p=>{if(!p.day)return p.origin==='exc'?'Folga*':'Folga';const c=p.day.coId&&p.day.coId!==p.base?' ('+coName(p.day.coId)+')':'';return `${p.day.in}–${p.day.out}${c}${p.origin==='exc'?'*':''}`};
+const prevTxt=p=>{if(p.origin==='pre')return '—';if(!p.day)return p.origin==='exc'?'Folga*':'Folga';const c=p.day.coId&&p.day.coId!==p.base?' ('+coName(p.day.coId)+')':'';return `${p.day.in}–${p.day.out}${c}${p.origin==='exc'?'*':''}`};
 function jornadaCell(e){
   const k=dayKey(now()),a=assocOn(e,k)||(e.scheds||[]).filter(x=>x.from>k).sort((x,y)=>x.from.localeCompare(y.from))[0];
   if(!a)return `<span class="num">${esc(e.start||'--:--')}–${esc(e.end||'--:--')}</span><br><small class="muted">Jornada fixa · carga ${fmtLoad(dailyMin(e))}</small>`;
@@ -1661,11 +1669,12 @@ R.reports=()=>{
     const e=empById(A.repEmp),m=mirror(e,A.repFrom,A.repTo);
     return head+`<div class="glass panel"><header><div class="who">${avImg(e,'av')}<div><h3>${esc(e.name)}</h3><p class="num">ID ${esc(e.code)} · ${esc(e.role||'Colaborador')} · ${esc(coName(e.companyId))}</p>${schedDesc(e,A.repFrom,A.repTo).map(t=>`<p style="margin-top:2px">${esc(t)}</p>`).join('')}</div></div><span class="badge mute num">${fDK(A.repFrom)} a ${fDK(A.repTo)}</span></header>
      <div class="rep-sum"><div><b class="num">${hm(m.tw)}</b><small>Horas trabalhadas</small></div><div><b class="num">${hm(m.te)}</b><small>Horas previstas</small></div><div><b class="num ${m.tw-m.te>=0?'pos':'neg'}">${hm(m.tw-m.te)}</b><small>Saldo do banco</small></div><div><b class="num">${m.abs} <span style="font-size:14px" class="muted">faltas</span></b><small>${m.tl} min de atraso</small></div></div></div>
-     <div class="glass tbl-wrap"><table class="stack"><thead><tr><th>Data</th><th>Escala do dia</th><th>Marcações</th><th class="r">Trabalhado</th><th class="r">Previsto</th><th class="r">Saldo</th><th>Ocorrências</th></tr></thead><tbody>
-     ${m.rows.map(r=>`<tr style="${r.work?'':'opacity:.6'}"><td class="num"><b>${fDK(r.k)}</b> <span class="muted">${WD[r.wd]}</span></td><td class="num">${esc(prevTxt(r.p))}</td><td class="num">${r.recs.length?r.recs.map(x=>`<span title="${esc(x.type)}${x.edited?' (ajustado)':''}" style="margin-right:10px;${x.edited?'color:var(--info)':''}">${fTime(x.ts,false)}</span>`).join(''):'<span class="muted">—</span>'}</td>
-      <td class="r num">${r.wm?hm(r.wm):'—'}</td><td class="r num muted">${r.exp?hm(r.exp):'—'}</td><td class="r num ${r.bal>0?'pos':r.bal<0?'neg':''}">${r.future?'':hm(r.bal)}</td><td>${r.occ.map(o=>`<span class="badge ${o==='Falta'?'bad':o.startsWith('Atraso')||o.startsWith('Saída')?'warn':o==='Em andamento'?'ok':'info'}">${esc(o)}</span>`).join(' ')}</td></tr>`).join('')}
+     <div class="glass tbl-wrap"><table class="stack"><thead><tr><th>Data</th><th>Escala do dia</th><th>Marcações</th><th class="r">Trabalhado</th><th class="r">Previsto</th><th class="r">Saldo</th><th>Ocorrências</th>${isMaster()?'<th class="r no-print">Ajustar</th>':''}</tr></thead><tbody>
+     ${m.rows.map(r=>`<tr style="${r.work||r.recs.length?'':'opacity:.6'}"><td class="num"><b>${fDK(r.k)}</b> <span class="muted">${WD[r.wd]}</span></td><td class="num">${esc(prevTxt(r.p))}</td><td class="num">${r.recs.length?r.recs.map(x=>`<span class="mk ${x.type==='Entrada'?'in':'out'}${x.edited?' ed':''}" title="${esc(x.type)} registrada em ${fDate(x.ts)} às ${fTime(x.ts)} · ${esc(x.method||'')}${x.edited?' (ajustada: '+esc(x.note||'')+')':''}"><small>${x.type==='Entrada'?'Entrada':'Saída'}</small>${fTime(x.ts)}${x.method==='Facial'?ic('face'):''}</span>`).join(''):'<span class="muted">—</span>'}</td>
+      <td class="r num">${r.wm?hm(r.wm):'—'}</td><td class="r num muted">${r.exp?hm(r.exp):'—'}</td><td class="r num ${r.bal>0?'pos':r.bal<0?'neg':''}">${r.future?'':hm(r.bal)}</td><td>${r.occ.map(o=>`<span class="badge ${o==='Falta'?'bad':o.startsWith('Atraso')||o.startsWith('Saída')?'warn':o==='Em andamento'?'ok':o==='Antes do cadastro'?'mute':'info'}">${esc(o)}</span>`).join(' ')}${r.note?`<div class="obs">${ic('edit')}${esc(r.note)}</div>`:''}</td>${isMaster()?`<td class="r no-print"><button class="btn sm icon ghost" data-act="dayEdit" data-id="${e.id}" data-k="${r.k}" title="Ajustar horário e observação de ${fDK(r.k)}" aria-label="Ajustar ${fDK(r.k)}">${ic('edit')}</button></td>`:''}</tr>`).join('')}
      </tbody></table></div>
      ${m.rows.some(r=>r.p.origin==='exc')?'<p class="hint" style="margin:0">* Dia com exceção de escala (folga ou horário alterado).</p>':''}
+     <p class="hint no-print" style="margin:0">As marcações mostram a data e a hora exatas em que o rosto foi reconhecido (ou o lançamento manual, em azul).${isMaster()?' Use o lápis para alterar o horário previsto do dia e deixar uma observação.':''}</p>
      ${signBlock(e)}`;
   }
   const emps=SC.emps().filter(e=>!A.repCo||e.companyId===A.repCo).sort((a,b)=>a.name.localeCompare(b.name));
@@ -1683,6 +1692,30 @@ AFTER.reports=()=>{
   const pe=$('#pEmp');pe&&(pe.onchange=e=>{A.repEmp=e.target.value;route('reports')});const pc=$('#pCo');pc&&(pc.onchange=e=>{A.repCo=e.target.value;route('reports')});
   $('#pFrom').onchange=e=>{A.repFrom=e.target.value;route('reports')};$('#pTo').onchange=e=>{A.repTo=e.target.value;route('reports')};
 };
+/** Ajuste de um dia pelo relatório (MASTER): horário previsto (exceção de escala) e observação. */
+function dayDialog(empId,k){
+  const e=empById(empId);if(!e||!k)return;e.exc=e.exc||[];
+  const x=e.exc.find(z=>z.k===k),base=plan({...e,exc:(e.exc||[]).filter(z=>z.k!==k)},k),d=x&&x.type==='hours'?x:base.day||{in:'08:00',out:'17:00',brk:60};
+  const recs=dayRecs(e.id,k);
+  const w=modal(`<header><div><h3>${esc(e.name)} · ${fDK(k)} <span class="muted" style="font-weight:600">${WD[wdOf(k)]}</span></h3><p>Escala prevista: ${esc(base.day?dayTxt(base.day.legacy?{...base.day,brk:null}:base.day):'Folga')}${base.s?' · '+esc(base.s.name):''}</p></div><button class="btn sm icon ghost" data-close aria-label="Fechar">${ic('x')}</button></header>
+  <form novalidate style="display:grid;gap:14px">
+   <div class="rev" style="margin:0">${ic('face')}<div><b>Marcações do dia</b><div class="hint">${recs.length?recs.map(r=>`${esc(r.type)} ${fTime(r.ts)} (${esc(r.method||'')})`).join(' · '):'Nenhuma marcação registrada'}</div></div></div>
+   <label class="field"><span>Horário do dia</span><select class="inp" name="ty">
+    <option value="keep" ${!x?'selected':''}>Seguir a escala</option><option value="hours" ${x?.type==='hours'?'selected':''}>Horário diferente neste dia</option><option value="off" ${x?.type==='off'?'selected':''}>Folga neste dia</option></select></label>
+   <div class="grid3" id="dH" ${x?.type==='hours'?'':'hidden'}><label class="field"><span>Entrada</span><input class="inp num" type="time" name="in" value="${esc(d.in||'08:00')}"></label><label class="field"><span>Saída</span><input class="inp num" type="time" name="out" value="${esc(d.out||'17:00')}"></label><label class="field"><span>Intervalo (min)</span><input class="inp num" type="number" name="brk" min="0" max="240" value="${d.brk??60}"></label></div>
+   <label class="field"><span>Observação</span><textarea class="inp" name="nt" maxlength="300" placeholder="Ex.: saiu mais cedo para consulta médica, com atestado">${esc(dayNote(e,k)||x?.note||'')}</textarea></label>
+   <span class="hint">A alteração vale só para este dia e fica registrada na auditoria. As marcações do colaborador não são alteradas.</span>
+   <footer><button type="button" class="btn" data-close>Cancelar</button><button class="btn pri" type="submit">${ic('check')}Salvar</button></footer></form>`);
+  const f=w.querySelector('form');f.ty.onchange=()=>{$('#dH',w).hidden=f.ty.value!=='hours'};
+  f.onsubmit=ev=>{ev.preventDefault();const nt=f.nt.value.trim().slice(0,300),ty=f.ty.value;
+    let nx=null;
+    if(ty!=='keep'){nx={id:x?.id||uid(),k,type:ty,note:''};
+      if(ty==='hours'){Object.assign(nx,{in:f.in.value,out:f.out.value,brk:Math.max(0,Math.round(+f.brk.value||0)),coId:x?.coId||null});const er=validDay(nx);if(er){toast('Horário inválido: '+er+'.','warn');return}}}
+    e.exc=e.exc.filter(z=>z.k!==k).concat(nx?[nx]:[]);
+    e.dayNotes=e.dayNotes||{};if(nt)e.dayNotes[k]=nt;else delete e.dayNotes[k];
+    audit('Dia ajustado no relatório',`${e.name} · ${fDK(k)} · ${ty==='keep'?'segue a escala':ty==='off'?'folga':dayTxt(nx)}${nt?' · obs.: '+nt:''}`);
+    save();w.close();toast(`Dia ${fDK(k)} atualizado.`);route(A.page)};
+}
 const issuer=()=>{const u=S.user;return {name:u.name||u.username,co:isMaster()?'Administração (MASTER)':coName(u.companyId),sig:u.signature||null}};
 function signBlock(emp){
   const i=issuer(),t=now();
@@ -1693,8 +1726,8 @@ function signBlock(emp){
 function exportReport(){
   if(!SC.emps().length){toast('Nada para exportar.','warn');return}
   if(A.repTab==='mirror'){const e=empById(A.repEmp),m=mirror(e,A.repFrom,A.repTo);
-    const rows=[['Espelho de ponto',e.name,'ID '+e.code,coName(e.companyId),`${fDK(A.repFrom)} a ${fDK(A.repTo)}`],...schedDesc(e,A.repFrom,A.repTo).map(t=>[t]),[],['Data','Dia','Escala do dia','Loja no dia','Marcação 1','Marcação 2','Marcação 3','Marcação 4','Marcações extras','Trabalhado','Previsto','Saldo','Ocorrências']];
-    m.rows.forEach(r=>{const t=r.recs.map(x=>fTime(x.ts,false));rows.push([fDK(r.k),WD[r.wd],prevTxt(r.p),r.p.day?coName(r.p.day.coId||r.p.base):'',t[0]||'',t[1]||'',t[2]||'',t[3]||'',t.slice(4).join(' '),hm(r.wm),hm(r.exp),r.future?'':hm(r.bal),r.occ.join(', ')])});
+    const rows=[['Espelho de ponto',e.name,'ID '+e.code,coName(e.companyId),`${fDK(A.repFrom)} a ${fDK(A.repTo)}`],...schedDesc(e,A.repFrom,A.repTo).map(t=>[t]),[],['Data','Dia','Escala do dia','Loja no dia','Entrada 1','Saída 1','Entrada 2','Saída 2','Marcações extras','Trabalhado','Previsto','Saldo','Ocorrências','Observação']];
+    m.rows.forEach(r=>{const t=r.recs.map(x=>fTime(x.ts));rows.push([fDK(r.k),WD[r.wd],prevTxt(r.p),r.p.day?coName(r.p.day.coId||r.p.base):'',t[0]||'',t[1]||'',t[2]||'',t[3]||'',t.slice(4).join(' '),hm(r.wm),hm(r.exp),r.future?'':hm(r.bal),r.occ.join(', '),r.note||''])});
     rows.push([],['Totais','','','','','','','','',hm(m.tw),hm(m.te),hm(m.tw-m.te),`${m.abs} faltas; ${m.tl} min atraso`]);
     {const i=issuer();rows.push([],['Emitido por',i.name,i.co,`${fDate(now())} ${fTime(now(),false)}`,i.sig?'Assinatura digital cadastrada':'Sem assinatura digital'])}
     download(`espelho_${e.code}_${A.repFrom}_${A.repTo}.csv`,csv(rows),'text/csv;charset=utf-8')}
@@ -1868,6 +1901,7 @@ function checkImport(d){
     (d.schedules||[]).forEach(s=>{T(ID.test(s.id)&&str(s.name)&&str(s.notes)&&str(s.chave)&&optNum(s.tol)&&optNum(s.docVer),'escala com campos inválidos');
       T(Array.isArray(s.weeks)&&s.weeks.length>=1&&s.weeks.length<=6&&s.weeks.every(w=>Array.isArray(w)&&w.length===7&&w.every(x=>x===null||(HM(x.in)&&HM(x.out)&&num(x.brk)&&optID(x.coId)))),'escala com dias inválidos')});
     d.employees.forEach(e=>{T(e.scheds==null||(Array.isArray(e.scheds)&&e.scheds.every(a=>ID.test(a.id)&&ID.test(a.schedId)&&optID(a.coId)&&DK(a.from)&&(a.to==null||DK(a.to))&&optNum(a.week1))),'associação de escala inválida');
+      T(e.dayNotes==null||(typeof e.dayNotes==='object'&&!Array.isArray(e.dayNotes)&&Object.entries(e.dayNotes).every(([k,v])=>DK(k)&&typeof v==='string')),'observação de dia inválida');
       T(e.exc==null||(Array.isArray(e.exc)&&e.exc.every(x=>ID.test(x.id)&&DK(x.k)&&['off','hours'].includes(x.type)&&str(x.note)&&optID(x.coId)&&(x.type==='off'||(HM(x.in)&&HM(x.out)&&num(x.brk))))),'exceção de escala inválida')});
     T(d.users.some(u=>u.role==='MASTER'),'backup sem usuário MASTER');
     d.records.forEach(r=>{T(ID.test(r.id)&&ID.test(r.empId),'registro com identificador inválido');T(num(r.ts)&&optNum(r.nsr)&&optNum(r.conf),'registro com números inválidos');
@@ -1984,6 +2018,7 @@ $('#page').addEventListener('click',async ev=>{
       download(`registros_${A.recFrom||addDays(dayKey(now()),-6)}_${A.recTo||dayKey(now())}.csv`,csv([['NSR','Data','Hora','Colaborador','ID','CPF','Empresa','Tipo','Método','Ajustado','Justificativa'],...list.map(r=>{const e=empById(r.empId);return [r.nsr,fDate(r.ts),fTime(r.ts),e?.name,e?.code,e?.cpf,coName(e?.companyId),r.type,r.method,r.edited?'Sim':'Não',r.note||'']})]),'text/csv;charset=utf-8');audit('Registros exportados',list.length+' linhas');save();break}
     case 'csvRep':exportReport();break;
     case 'print':audit('Relatório impresso',A.repTab);save();window.print();break;
+    case 'dayEdit':dayDialog(id,b.dataset.k);break;
     case 'demo':genDemo();break;
     case 'undemo':{const r=await confirmBox({title:'Remover demonstração',text:'Remove colaboradores, empresas e registros de demonstração.',ok:'Remover',danger:true});if(r){const ids=new Set(db.employees.filter(e=>e.demo).map(e=>e.id));db.employees=db.employees.filter(e=>!e.demo);db.records=db.records.filter(x=>!ids.has(x.empId));db.companies=db.companies.filter(c=>!c.demo||db.employees.some(e=>e.companyId===c.id));audit('Demonstração removida','');save();route('settings')}break}
     case 'backup':{db.settings.lastBackup=Date.now();audit('Backup exportado','');save();download(`pontogpf_backup_${dayKey(now())}.json`,JSON.stringify(db),'application/json');toast('Backup exportado.');if(A.page==='dashboard')route('dashboard');break}

@@ -1,5 +1,5 @@
 /* Service worker do PONTO GPF: deixa o app abrir rápido, instalar no celular e funcionar com internet fraca. */
-const VERSAO = 'pontogpf-v17';
+const VERSAO = 'pontogpf-v18';
 const APP = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './icons/icon-maskable-192.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 // reconhecimento facial: arquivos com versão fixa, guardados para não baixar de novo
