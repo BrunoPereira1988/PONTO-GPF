@@ -984,7 +984,7 @@ async function doLogin(e){
   if(CL.on&&!CL.user){ // primeira entrada neste aparelho: conecta ao banco com o mesmo usuário e senha
     btn.disabled=true;btn.lastChild.textContent='Conectando ao banco…';
     const r=await cloudConnect(un,pw);
-    if(r==='ok'){btn.lastChild.textContent='Sincronizando…';await waitReady(25000)}
+    if(r==='ok'){}
     else if(r==='net'){btn.disabled=false;btn.lastChild.textContent='Entrar';showErr('Sem internet: este aparelho ainda não está conectado ao banco de dados. Conecte-o à internet e entre de novo.');return}
     else semBanco=true;
     btn.disabled=false;btn.lastChild.textContent='Entrar';
@@ -1002,12 +1002,13 @@ async function doLogin(e){
   const st=ustat(u);
   if(st!=='active'){audit('Acesso negado',`${un} · ${st}`);save();$('#lgPass').value='';showErr(st==='pending'?'Seu cadastro está aguardando a aprovação da administradora MASTER.':st==='rejected'?'Sua solicitação de cadastro foi recusada. Procure a administradora MASTER.':st==='blocked'?'Seu acesso foi bloqueado pela administradora MASTER.':'Usuário desativado. Procure a administradora MASTER.');return}
   if(u.role!=='MASTER'&&!db.companies.some(c=>c.id===u.companyId&&c.active)){save();showErr('A empresa vinculada a este usuário está inativa. Procure a administradora MASTER.');return}
-  u.lastLogin=Date.now();setSession(u);audit('Login',u.role==='MASTER'?'Acesso ao console':'Acesso · '+coName(u.companyId));save();
+  u.lastLogin=Date.now();setSession(u);try{sessionStorage.removeItem(VIA_EMAIL_KEY)}catch(e){}audit('Login',u.role==='MASTER'?'Acesso ao console':'Acesso · '+coName(u.companyId));save();
   $('#lgPass').value='';
   if(u.mustChange)go('change');else go('admin');
 }
 /** Entrada com o e-mail e a senha da conta do banco (Firebase › Authentication): conecta o aparelho e abre o console como MASTER. */
-const CLOUD_LOGIN_KEY='pontogpf.cloud.login';
+const CLOUD_LOGIN_KEY='pontogpf.cloud.login',VIA_EMAIL_KEY='pontogpf.session.email';
+function viaEmail(){try{return sessionStorage.getItem(VIA_EMAIL_KEY)==='1'}catch(e){return false}}
 const masterEmails=()=>{const l=db.settings&&db.settings.masterEmails;return Array.isArray(l)&&l.length?l:defaults().settings.masterEmails};
 async function loginComEmail(email,pw,btn,showErr){
   if(!masterEmails().includes(email)){audit('Falha de login',email+' · e-mail sem acesso MASTER');save();$('#lgPass').value='';showErr('Este e-mail não tem acesso MASTER. Use o e-mail MASTER definido em Configurações › Segurança.');return}
@@ -1015,7 +1016,7 @@ async function loginComEmail(email,pw,btn,showErr){
   btn.disabled=true;btn.lastChild.textContent='Conectando ao banco…';
   let r='nosdk';
   if(CL.on){
-    for(let i=0;i<40&&!CL.auth&&!CL.err;i++)await sleep(200);
+    for(let i=0;i<20&&!CL.auth&&!CL.err;i++)await sleep(200);
     if(CL.auth){
       try{await CL.sdk.signInWithEmailAndPassword(CL.auth,email,pw);r='ok'}
       catch(x){r=/network-request-failed/.test(x?.code||'')?'net':/too-many-requests/.test(x?.code||'')?'muitas':'bad'}
@@ -1023,8 +1024,8 @@ async function loginComEmail(email,pw,btn,showErr){
   }
   let guardado=null;try{guardado=JSON.parse(localStorage.getItem(CLOUD_LOGIN_KEY)||'null')}catch(e){}
   if(r==='ok'){
-    try{const salt=newSalt();localStorage.setItem(CLOUD_LOGIN_KEY,JSON.stringify({email,salt,iter:210000,hash:await pbkdf2(pw,salt,210000)}))}catch(e){}
-    btn.lastChild.textContent='Sincronizando…';await waitReady(25000);
+    // guarda a conferência para entrar sem internet, em segundo plano; a sincronização também segue em segundo plano
+    (async()=>{try{const salt=newSalt();localStorage.setItem(CLOUD_LOGIN_KEY,JSON.stringify({email,salt,iter:210000,hash:await pbkdf2(pw,salt,210000)}))}catch(e){}})();
   }else if((r==='net'||r==='nosdk')&&guardado&&guardado.email===email&&safeEq(await pbkdf2(pw,guardado.salt,guardado.iter),guardado.hash)){
     // sem internet: aceita o e-mail e a senha que já entraram neste aparelho; os dados sobem quando a internet voltar
   }else{
@@ -1036,7 +1037,7 @@ async function loginComEmail(email,pw,btn,showErr){
   fim();
   let u=db.users.find(x=>x.role==='MASTER'&&ustat(x)==='active')||db.users.find(x=>x.role==='MASTER');
   if(!u){u=defaults().users[0];db.users.unshift(u)}
-  u.failed=0;u.lockUntil=0;u.lastLogin=Date.now();setSession(u);audit('Login','Acesso ao console com '+email);save();
+  u.failed=0;u.lockUntil=0;u.lastLogin=Date.now();setSession(u);try{sessionStorage.setItem(VIA_EMAIL_KEY,'1')}catch(e){}audit('Login','Acesso ao console com '+email);save();
   $('#lgPass').value='';go('admin');
 }
 function pwRules(p){return [[p.length>=8,'Pelo menos 8 caracteres'],[/[A-Z]/.test(p),'Uma letra maiúscula'],[/[a-z]/.test(p),'Uma letra minúscula'],[/\d/.test(p),'Um número'],[/[^A-Za-z0-9]/.test(p),'Um símbolo (recomendado)']]}
@@ -1067,7 +1068,7 @@ function go(v,page){
   if(view==='signup'&&v!=='signup'&&suBio)suBio.stop();
   if(v!=='kiosk'&&view==='kiosk')stopKiosk();
   if((v==='admin'||v==='change')&&!S.user){v='login'}
-  if(v==='admin'&&S.user?.mustChange)v='change';
+  if(v==='admin'&&S.user?.mustChange&&!viaEmail())v='change'; // a entrada pelo e-mail MASTER já foi conferida pelo Firebase
   view=v;$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));
   document.documentElement.dataset.theme=v==='admin'?db.settings.theme:'dark';
   if(v==='kiosk'){startKiosk();paintCloud()}
