@@ -302,7 +302,7 @@ textarea.inp{min-height:90px;padding:12px 14px;resize:vertical}
   <div class="glass auth-card wide">
     <div class="brand"><svg class="logo" data-logo></svg><div><b data-sysname>PONTO GPF</b><small>Cadastro de colaborador</small></div></div>
     <h1>Solicitar cadastro</h1>
-    <p>Preencha seus dados e cadastre sua biometria. O registro de ponto e o acesso ao sistema serão liberados após a aprovação da administradora MASTER.</p>
+    <p>Preencha seus dados e cadastre sua biometria. O registro de ponto será liberado após a aprovação da administradora MASTER.</p>
     <form id="fSignup" novalidate autocomplete="off" style="display:grid;gap:16px">
       <div class="su-sec"><h3><span class="n">1</span>Dados pessoais</h3>
         <label class="field"><span>Nome completo <b>*</b></span><input class="inp" id="suName" maxlength="90" autocomplete="name"></label>
@@ -312,14 +312,8 @@ textarea.inp{min-height:90px;padding:12px 14px;resize:vertical}
         <label class="field"><span>Cargo</span><input class="inp" id="suRole" maxlength="60"></label></div>
       </div>
       <div class="su-sec"><h3><span class="n">2</span>Biometria facial <b style="color:var(--bad)">*</b></h3><div id="suBio"></div></div>
-      <div class="su-sec"><h3><span class="n">3</span>Acesso ao sistema</h3>
-        <label class="field"><span>Usuário de acesso <b>*</b></span><input class="inp" id="suUser" maxlength="30" autocapitalize="characters" autocomplete="username" placeholder="Gerado pelo nome"></label>
-        <div class="grid2"><label class="field"><span>Senha <b>*</b></span><div class="pw"><input class="inp" id="suPw" type="password" autocomplete="new-password"><button type="button" data-eye aria-label="Mostrar senha"><svg class="i" data-i="eye"></svg></button></div></label>
-        <label class="field"><span>Confirmar senha <b>*</b></span><div class="pw"><input class="inp" id="suPw2" type="password" autocomplete="new-password"><button type="button" data-eye aria-label="Mostrar senha"><svg class="i" data-i="eye"></svg></button></div></label></div>
-        <span class="hint">Mínimo de 8 caracteres, com letra maiúscula, minúscula e número.</span>
-      </div>
-      <div class="su-sec"><h3><span class="n">4</span>Assinatura digital <b style="color:var(--bad)">*</b></h3><div id="suSig"></div></div>
-      <div class="su-sec"><h3><span class="n">5</span>Privacidade e consentimento</h3>
+      <div class="su-sec"><h3><span class="n">3</span>Assinatura digital <b style="color:var(--bad)">*</b></h3><div id="suSig"></div></div>
+      <div class="su-sec"><h3><span class="n">4</span>Privacidade e consentimento</h3>
         <p class="hint" style="margin:0;font-size:13.5px">Sua biometria facial é um dado pessoal sensível (LGPD, art. 11). Ela é usada somente para identificar você no registro de ponto e fica guardada neste dispositivo.</p>
         <label class="consent"><input type="checkbox" id="suConsent"><span>Li o <button type="button" class="lnk" data-privacy>Aviso de Privacidade</button> e autorizo o uso da minha biometria facial e da minha assinatura exclusivamente para o controle de ponto. Sei que posso revogar esta autorização a qualquer momento.</span></label>
       </div>
@@ -1375,9 +1369,9 @@ function empDialog(id,review){
   const sug=review?docMatch(e):null,sugS=sug&&docSched(sug.sched),sugCo=sug&&sug.loja&&coByName(sug.loja);
   if(sugS&&sugCo)e.companyId=sugCo.id;
   const usr=db.users.find(u=>u.employeeId===e.id);
-  const w=modal(`<header><div><h3>${review?'Revisar solicitação':id?'Editar colaborador':'Novo colaborador'}</h3><p>${review?'Confira os dados, defina a jornada e aprove ou recuse o acesso':'Dados cadastrais, jornada e biometria facial'}</p></div><button class="btn sm icon ghost" data-close aria-label="Fechar">${ic('x')}</button></header>
+  const w=modal(`<header><div><h3>${review?'Revisar solicitação':id?'Editar colaborador':'Novo colaborador'}</h3><p>${review?'Confira os dados, defina a jornada e aprove ou recuse o cadastro':'Dados cadastrais, jornada e biometria facial'}</p></div><button class="btn sm icon ghost" data-close aria-label="Fechar">${ic('x')}</button></header>
   <form id="fEmp" novalidate>
-   ${review?`<div class="rev">${usr?.signature?`<img class="sig-img" src="${esc(usr.signature)}" alt="Assinatura">`:''}<div><b>Solicitado em ${e.createdAt?fDate(e.createdAt)+' '+fTime(e.createdAt,false):'—'}</b><div class="hint">${e.consent?`Consentimento de biometria aceito em ${fDate(e.consent.at)} às ${fTime(e.consent.at,false)} (aviso v${esc(e.consent.version)})`:'Sem registro de consentimento de biometria'}</div><div class="hint">Usuário de acesso: ${esc(usr?.username||'—')} · situação atual: ${APR[apr(e)][0]}</div></div></div>`:''}
+   ${review?`<div class="rev">${(e.signature||usr?.signature)?`<img class="sig-img" src="${esc(e.signature||usr.signature)}" alt="Assinatura">`:''}<div><b>Solicitado em ${e.createdAt?fDate(e.createdAt)+' '+fTime(e.createdAt,false):'—'}</b><div class="hint">${e.consent?`Consentimento de biometria aceito em ${fDate(e.consent.at)} às ${fTime(e.consent.at,false)} (aviso v${esc(e.consent.version)})`:'Sem registro de consentimento de biometria'}</div><div class="hint">${usr?`Usuário de acesso: ${esc(usr.username)} · `:''}Situação atual: ${APR[apr(e)][0]}</div></div></div>`:''}
    <div class="grid2"><label class="field"><span>Nome completo <b>*</b></span><input class="inp" name="fullname" value="${esc(e.name)}" required maxlength="90"></label>
    <label class="field"><span>ID / matrícula <b>*</b></span><input class="inp num" name="code" value="${esc(e.code)}" required inputmode="numeric" maxlength="12"></label></div>
    <div class="grid3"><label class="field"><span>CPF</span><input class="inp num" name="cpf" value="${esc(e.cpf)}" inputmode="numeric" placeholder="000.000.000-00"></label>
@@ -1399,7 +1393,7 @@ function empDialog(id,review){
   f.code.oninput=()=>f.code.value=f.code.value.replace(/[^\dA-Za-z]/g,'');
   const bio=bioWidget($('#eBio',w),e);bindLoad(f);paintIcons(w);
   w.onclose=()=>bio.stop();
-  if(review)$('#eReject',w).onclick=async()=>{const r=await confirmBox({title:'Recusar solicitação',text:`${e.name} não poderá registrar ponto nem entrar no sistema.`,ok:'Recusar',danger:true,reason:true});if(r){w.close();rejectEmp(e.id,r.reason)}};
+  if(review)$('#eReject',w).onclick=async()=>{const r=await confirmBox({title:'Recusar solicitação',text:`${e.name} não poderá registrar ponto.`,ok:'Recusar',danger:true,reason:true});if(r){w.close();rejectEmp(e.id,r.reason)}};
   f.onsubmit=async ev=>{ev.preventDefault();
     const name=f.fullname.value.trim().replace(/\s+/g,' '),code=f.code.value.trim();
     if(name.length<3){toast('Informe o nome completo.','warn');f.fullname.focus();return}
@@ -1417,7 +1411,7 @@ function empDialog(id,review){
     syncUser(e);
     if(e.id){const i=db.employees.findIndex(x=>x.id===e.id);db.employees[i]=e;audit(review?'Cadastro aprovado':'Colaborador alterado',`${name} (${code}) · ${coName(e.companyId)} · carga ${fmtLoad(dm)}`)}
     else{e.id=uid();e.createdAt=Date.now();db.employees.push(e);audit('Colaborador cadastrado',`${name} (${code})`)}
-    save();w.close();toast(review?`Acesso de ${name} aprovado.`:id?'Colaborador atualizado.':'Colaborador cadastrado.');if(review)A.empTab='';route(A.page);updateAiChip();
+    save();w.close();toast(review?`Cadastro de ${name} aprovado.`:id?'Colaborador atualizado.':'Colaborador cadastrado.');if(review)A.empTab='';route(A.page);updateAiChip();
   };
 }
 
@@ -1758,31 +1752,26 @@ let suPad=null,suBio=null,suEmp=null;
 function openSignup(){
   const cos=db.companies.filter(c=>c.active);
   $('#suCo').innerHTML=cos.length?(cos.length>1?'<option value="">Selecione a empresa</option>':'')+cos.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''):'<option value="">Nenhuma empresa cadastrada</option>';
-  ['#suName','#suCpf','#suEmail','#suRole','#suUser','#suPw','#suPw2'].forEach(x=>$(x).value='');$('#suConsent').checked=false;$('#suErr').classList.remove('on');
+  ['#suName','#suCpf','#suEmail','#suRole'].forEach(x=>$(x).value='');$('#suConsent').checked=false;$('#suErr').classList.remove('on');
   suEmp={samples:[],descriptors:[],photo:null};suBio&&suBio.stop();suBio=bioWidget($('#suBio'),suEmp);
   suPad=sigPad($('#suSig'));paintIcons($('#v-signup'));window.scrollTo(0,0);
 }
 async function doSignup(ev){
   ev.preventDefault();const err=$('#suErr');err.classList.remove('on');const bad=t=>{err.querySelector('span').textContent=t;err.classList.add('on');err.scrollIntoView({block:'center',behavior:'smooth'})};
-  const name=$('#suName').value.trim().replace(/\s+/g,' '),cpf=$('#suCpf').value.trim(),co=$('#suCo').value,un=($('#suUser').value.trim()||suggestUser(name)).toUpperCase(),pw=$('#suPw').value,pw2=$('#suPw2').value;
+  const name=$('#suName').value.trim().replace(/\s+/g,' '),cpf=$('#suCpf').value.trim(),co=$('#suCo').value;
   if(name.split(' ').length<2||name.length<5)return bad('Informe seu nome completo (nome e sobrenome).');
   if(cpf.replace(/\D/g,'').length!==11)return bad('Informe o CPF completo.');
   if(db.employees.some(x=>x.cpf===cpf&&apr(x)!=='rejected'))return bad('Já existe um cadastro com este CPF. Procure a administradora MASTER.');
   if(!co)return bad('Selecione a empresa à qual você está vinculado.');
   if(!$('#suConsent').checked)return bad('Para enviar, leia o Aviso de Privacidade e marque a autorização de uso da biometria.');
   if(!suEmp.samples.length)return bad('Cadastre sua biometria facial: ligue a câmera e capture pelo menos uma amostra.');
-  if(!validUser(un))return bad('Usuário inválido: use de 3 a 30 letras, números, ponto, hífen ou sublinhado.');
-  if(db.users.some(u=>u.username===un))return bad('Este usuário já existe. Escolha outro nome de acesso.');
-  if(pwRules(pw).slice(0,4).some(x=>!x[0]))return bad('A senha precisa de 8 caracteres, com letra maiúscula, minúscula e número.');
-  if(pw!==pw2)return bad('A confirmação de senha não confere.');
   const sig=suPad.get();if(!sig)return bad('Faça sua assinatura digital no quadro (ou envie uma imagem).');
   $('#suBtn').disabled=true;
-  const salt=newSalt(),hash=await pbkdf2(pw,salt,210000),t=Date.now(),eid=uid(),usid=uid();
-  db.employees.push({id:eid,name,code:nextCode(),cpf,role:$('#suRole').value.trim(),companyId:co,email:$('#suEmail').value.trim(),start:'08:00',end:'17:00',dailyMin:480,daily:8,active:false,approval:'pending',consent:{at:t,version:PRIVACY_VERSION,scope:'biometria facial e assinatura para controle de ponto'},selfRegistered:true,descriptors:suEmp.descriptors,samples:suEmp.samples,photo:suEmp.photo,userId:usid,createdAt:t});
-  db.users.push({id:usid,employeeId:eid,username:un,name,role:'USER',companyId:co,signature:sig,salt,hash,iter:210000,status:'pending',mustChange:false,selfRegistered:true,createdAt:t,lastLogin:null,failed:0,lockUntil:0,pwChangedAt:t});
-  audit('Solicitação de cadastro',`${name} (${un}) · ${coName(co)}`);save();$('#suBtn').disabled=false;suBio.stop();
+  const t=Date.now(),eid=uid();
+  db.employees.push({id:eid,name,code:nextCode(),cpf,role:$('#suRole').value.trim(),companyId:co,email:$('#suEmail').value.trim(),start:'08:00',end:'17:00',dailyMin:480,daily:8,active:false,approval:'pending',consent:{at:t,version:PRIVACY_VERSION,scope:'biometria facial e assinatura para controle de ponto'},selfRegistered:true,descriptors:suEmp.descriptors,samples:suEmp.samples,photo:suEmp.photo,signature:sig,createdAt:t});
+  audit('Solicitação de cadastro',`${name} · ${coName(co)}`);save();$('#suBtn').disabled=false;suBio.stop();
   if(S.user&&getSession()){A.empTab='pending';go('admin','employees');toast(`Solicitação de ${name} registrada como pendente.`,'info');return}
-  go('login');$('#lgUser').value=un;toast(`Solicitação enviada. ${name.split(' ')[0]}, aguarde a aprovação da administradora MASTER.`,'info');
+  go('kiosk');toast(`Solicitação enviada. ${name.split(' ')[0]}, aguarde a aprovação da administradora MASTER.`,'info');
 }
 $('#suCpf').addEventListener('input',e=>e.target.value=maskCPF(e.target.value));
 $('#fSignup').addEventListener('input',()=>$('#suErr').classList.remove('on'));
@@ -1867,7 +1856,7 @@ function checkImport(d){
     d.employees.forEach(e=>{T(ID.test(e.id)&&ID.test(e.companyId)&&(e.userId==null||ID.test(e.userId)),'colaborador com identificador inválido');
       T(['name','code','cpf','role','email','start','end','rejectReason'].every(f=>str(e[f])),'colaborador com campos inválidos');
       T(optNum(e.dailyMin)&&optNum(e.daily)&&optNum(e.createdAt),'colaborador com números inválidos');
-      T(img(e.photo)&&(e.samples||[]).every(img),'colaborador com imagem inválida');
+      T(img(e.photo)&&img(e.signature)&&(e.samples||[]).every(img),'colaborador com imagem inválida');
       T((e.descriptors||[]).every(x=>Array.isArray(x)&&x.length===128&&x.every(num)),'biometria em formato inválido');
       T(e.approval==null||['pending','approved','rejected'].includes(e.approval),'situação de cadastro inválida')});
     d.users.forEach(u=>{T(ID.test(u.id)&&(u.companyId==null||ID.test(u.companyId))&&(u.employeeId==null||ID.test(u.employeeId)),'usuário com identificador inválido');
@@ -2016,7 +2005,7 @@ $('#page').addEventListener('click',async ev=>{
     case 'copyLink':{const l=appLink();try{await navigator.clipboard.writeText(l);toast('Link copiado.')}catch(x){const i=$('#appLink');i.select();toast('Selecione e copie o link.','info')}break}
     case 'goSignup':go('signup');break;
     case 'reviewEmp':empDialog(id,true);break;
-    case 'rejectEmp':{const e=empById(id);const r=await confirmBox({title:'Recusar solicitação',text:`${e.name} não poderá registrar ponto nem entrar no sistema.`,ok:'Recusar',danger:true,reason:true});if(r)rejectEmp(id,r.reason);break}
+    case 'rejectEmp':{const e=empById(id);const r=await confirmBox({title:'Recusar solicitação',text:`${e.name} não poderá registrar ponto.`,ok:'Recusar',danger:true,reason:true});if(r)rejectEmp(id,r.reason);break}
     case 'newUser':userDialog();break;
     case 'editUser':userDialog(id);break;
     case 'approveUser':setUserStatus(id,'active','Acesso liberado');break;
@@ -2280,7 +2269,6 @@ $('#lgBack').onclick=()=>go('kiosk');
 $('#lgSignup').onclick=()=>go('signup');
 $('#suBack').onclick=()=>go(S.user&&getSession()?'admin':'login');
 $('#fSignup').addEventListener('submit',doSignup);
-$('#suName').addEventListener('blur',()=>{if(!$('#suUser').value.trim())$('#suUser').value=suggestUser($('#suName').value)});
 $('#chOut').onclick=()=>logout();
 $('#btnAdmin').onclick=()=>{A.page='settings';A.setTab='general';go(getSession()&&S.user?'admin':'login','settings')};
 $('#btnInstall').onclick=installApp;paintInstall();
