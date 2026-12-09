@@ -2232,10 +2232,10 @@ function refreshUI(){clearTimeout(CL.refreshT);CL.refreshT=setTimeout(()=>{
 },500)}
 function paintCloud(){
   // o selo só aparece com o banco conectado; sem conexão o sistema segue normal, sem aviso
-  const c=$('#chipDb');if(!c)return;c.hidden=!CL.on||!CL.ready;if(c.hidden)return;
-  const online=navigator.onLine!==false;
-  if(online&&!CL.fromCache){c.className='chip ok';c.lastElementChild.textContent='Banco sincronizado'}
-  else{c.className='chip warn';c.lastElementChild.textContent='Sem internet · salvo no aparelho'}
+  // sincronizado: nenhum selo; só aparece o aviso quando está sem internet
+  const c=$('#chipDb');if(!c)return;const online=navigator.onLine!==false;
+  c.hidden=!CL.on||!CL.ready||(online&&!CL.fromCache);if(c.hidden)return;
+  c.className='chip warn';c.lastElementChild.textContent='Sem internet · salvo no aparelho'
 }
 window.addEventListener('online',()=>{paintCloud();if(CL.on&&CL.auth&&!CL.user){CL.signing=false;cloudAutoSignIn()}});window.addEventListener('offline',paintCloud);
 
