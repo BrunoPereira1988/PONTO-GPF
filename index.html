@@ -584,7 +584,7 @@ body.role-user [data-master]{display:none!important}
 <script type="module">
 /* Firebase (Authentication + Firestore), versão fixa, do endereço oficial do Google */
 const B='https://www.gstatic.com/firebasejs/13.4.0/';
-try{const [a,u,f]=await Promise.all([import(B+'firebase-app.js'),import(B+'firebase-auth.js'),import(B+'firebase-firestore.js')]);window.FBSDK={...a,...u,...f}}
+try{const [a,u,f,c]=await Promise.all([import(B+'firebase-app.js'),import(B+'firebase-auth.js'),import(B+'firebase-firestore.js'),import(B+'firebase-app-check.js')]);window.FBSDK={...a,...u,...f,...c}}
 catch(e){window.FBSDK_ERR=e;console.warn('Firebase não carregou',e)}
 window.dispatchEvent(new Event('fbsdk'));
 </script>
@@ -1988,6 +1988,7 @@ setInterval(()=>{if(view==='admin'&&A.page==='settings'&&A.setTab==='time'){cons
    ponto também levam o horário no campo "t", para buscar por período.
    ==================================================================== */
 const FIREBASE_CONFIG={apiKey:'AIzaSyCz0hvPTyxIQsC0oPRsWfU_4ZlsW_0lN6c',authDomain:'ponto-gpf.firebaseapp.com',projectId:'ponto-gpf',storageBucket:'ponto-gpf.firebasestorage.app',messagingSenderId:'216619511301',appId:'1:216619511301:web:ade5b0ef904026c8fd366c'};
+const APP_CHECK_KEY='6LckR0MuAAAAAB-YUtOmf1t2mbIhqqugEA9rfn4K';
 const CLOUD_COLS=['companies','employees','users','schedules','audit','records'];
 const REC_WINDOW_DAYS=75; // registros sincronizados em tempo real; os mais antigos são buscados quando um relatório pede
 const MERGED_KEY='pontogpf.cloud.connected';
@@ -2019,6 +2020,8 @@ async function cloudInit(){
   if(!window.FBSDK){CL.err='Firebase não carregou (sem internet).';paintCloud();return}
   const F=CL.sdk=window.FBSDK;
   const app=F.initializeApp(FIREBASE_CONFIG);
+  // App Check: o banco só aceita acessos vindos do site oficial (reCAPTCHA Enterprise, invisível para o usuário)
+  try{F.initializeAppCheck(app,{provider:new F.ReCaptchaEnterpriseProvider(APP_CHECK_KEY),isTokenAutoRefreshEnabled:true})}catch(e){console.warn('App Check',e)}
   CL.auth=F.getAuth(app);
   try{CL.fs=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}
   catch(e){CL.fs=F.getFirestore(app)}

@@ -1,5 +1,5 @@
 /* Service worker do PONTO GPF: deixa o app abrir rápido, instalar no celular e funcionar com internet fraca. */
-const VERSAO = 'pontogpf-v7';
+const VERSAO = 'pontogpf-v8';
 const APP = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './icons/icon-maskable-192.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 // reconhecimento facial: arquivos com versão fixa, guardados para não baixar de novo
@@ -10,7 +10,7 @@ const IA = [CDN + 'dist/face-api.js', ...['tiny_face_detector_model-weights_mani
 const FONTES = ['https://fonts.googleapis.com/', 'https://fonts.gstatic.com/'];
 // Firebase (versão fixa): guardado para o app abrir sem internet; os dados do banco passam direto
 const FIREBASE = 'https://www.gstatic.com/firebasejs/13.4.0/';
-const FB_FILES = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => FIREBASE + f);
+const FB_FILES = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js', 'firebase-app-check.js'].map(f => FIREBASE + f);
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
