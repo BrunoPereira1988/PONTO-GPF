@@ -271,7 +271,7 @@ textarea.inp{min-height:90px;padding:12px 14px;resize:vertical}
     <h1>Acesso restrito</h1>
     <p>Entre com suas credenciais de administrador.</p>
     <form id="fLogin" autocomplete="off" novalidate>
-      <label class="field"><span>Usuário</span><input class="inp" id="lgUser" autocomplete="username" autocapitalize="characters" required></label>
+      <label class="field"><span>Usuário ou e-mail</span><input class="inp" id="lgUser" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
       <label class="field"><span>Senha</span><div class="pw"><input class="inp" id="lgPass" type="password" autocomplete="current-password" required><button type="button" data-eye aria-label="Mostrar senha"><svg class="i" data-i="eye"></svg></button></div></label>
       <div class="err" id="lgErr"><svg class="i" data-i="alert"></svg><span></span></div>
       <button class="btn pri" type="submit" id="lgBtn"><svg class="i" data-i="lock"></svg>Entrar</button>
@@ -979,6 +979,7 @@ async function doLogin(e){
   const un=$('#lgUser').value.trim().toUpperCase(),pw=$('#lgPass').value;
   const showErr=t=>{err.querySelector('span').textContent=t;err.classList.add('on')};
   if(!un||!pw){showErr('Informe usuário e senha.');return}
+  if(un.includes('@'))return loginComEmail($('#lgUser').value.trim().toLowerCase(),pw,btn,showErr);
   let semBanco=false;
   if(CL.on&&!CL.user){ // primeira entrada neste aparelho: conecta ao banco com o mesmo usuário e senha
     btn.disabled=true;btn.lastChild.textContent='Conectando ao banco…';
@@ -995,15 +996,46 @@ async function doLogin(e){
   try{const h=await pbkdf2(pw,u?u.salt:MASTER.salt,u?u.iter:MASTER.iter);ok=!!u&&safeEq(h,u.hash)}
   catch(x){showErr('Este navegador não oferece criptografia segura. Abra pelo Chrome/Edge atualizado.');btn.disabled=false;btn.lastChild.textContent='Entrar';return}
   btn.disabled=false;btn.lastChild.textContent='Entrar';
-  if(!ok){if(u){u.failed=(u.failed||0)+1;if(u.failed>=5){u.lockUntil=Date.now()+5*60000;u.failed=0}audit('Falha de login',un)}save();showErr(u&&u.lockUntil>Date.now()?'Muitas tentativas. Acesso bloqueado por 5 minutos.':'Usuário ou senha inválidos.'+(CL.on&&!CL.user?' Neste aparelho ainda não conectado ao banco, a primeira entrada deve ser da administradora MASTER.':''));$('#lgPass').value='';$('#lgPass').focus();return}
+  if(!ok){if(u){u.failed=(u.failed||0)+1;if(u.failed>=5){u.lockUntil=Date.now()+5*60000;u.failed=0}audit('Falha de login',un)}save();showErr(u&&u.lockUntil>Date.now()?'Muitas tentativas. Acesso bloqueado por 5 minutos.':'Usuário ou senha inválidos.'+(CL.on&&!CL.user?' Para conectar este aparelho ao banco, entre com o e-mail e a senha da conta do banco de dados.':''));$('#lgPass').value='';$('#lgPass').focus();return}
   u.failed=0;u.lockUntil=0;
-  if(semBanco&&u.role==='MASTER')toast('Entrou com os dados deste aparelho. Ele não foi conectado ao banco: a senha não confere com a conta '+cloudEmail(un)+' do Firebase.','warn');
+  if(semBanco&&u.role==='MASTER')toast('Entrou com os dados deste aparelho, sem conexão com o banco. Para conectar, saia e entre com o e-mail '+cloudEmail(un)+' e a senha da conta do banco.','warn');
   const st=ustat(u);
   if(st!=='active'){audit('Acesso negado',`${un} · ${st}`);save();$('#lgPass').value='';showErr(st==='pending'?'Seu cadastro está aguardando a aprovação da administradora MASTER.':st==='rejected'?'Sua solicitação de cadastro foi recusada. Procure a administradora MASTER.':st==='blocked'?'Seu acesso foi bloqueado pela administradora MASTER.':'Usuário desativado. Procure a administradora MASTER.');return}
   if(u.role!=='MASTER'&&!db.companies.some(c=>c.id===u.companyId&&c.active)){save();showErr('A empresa vinculada a este usuário está inativa. Procure a administradora MASTER.');return}
   u.lastLogin=Date.now();setSession(u);audit('Login',u.role==='MASTER'?'Acesso ao console':'Acesso · '+coName(u.companyId));save();
   $('#lgPass').value='';
   if(u.mustChange)go('change');else go('admin');
+}
+/** Entrada com o e-mail e a senha da conta do banco (Firebase › Authentication): conecta o aparelho e abre o console como MASTER. */
+const CLOUD_LOGIN_KEY='pontogpf.cloud.login';
+async function loginComEmail(email,pw,btn,showErr){
+  const fim=()=>{btn.disabled=false;btn.lastChild.textContent='Entrar'};
+  btn.disabled=true;btn.lastChild.textContent='Conectando ao banco…';
+  let r='nosdk';
+  if(CL.on){
+    for(let i=0;i<40&&!CL.auth&&!CL.err;i++)await sleep(200);
+    if(CL.auth){
+      try{await CL.sdk.signInWithEmailAndPassword(CL.auth,email,pw);r='ok'}
+      catch(x){r=/network-request-failed/.test(x?.code||'')?'net':/too-many-requests/.test(x?.code||'')?'muitas':'bad'}
+    }
+  }
+  let guardado=null;try{guardado=JSON.parse(localStorage.getItem(CLOUD_LOGIN_KEY)||'null')}catch(e){}
+  if(r==='ok'){
+    try{const salt=newSalt();localStorage.setItem(CLOUD_LOGIN_KEY,JSON.stringify({email,salt,iter:210000,hash:await pbkdf2(pw,salt,210000)}))}catch(e){}
+    btn.lastChild.textContent='Sincronizando…';await waitReady(25000);
+  }else if((r==='net'||r==='nosdk')&&guardado&&guardado.email===email&&safeEq(await pbkdf2(pw,guardado.salt,guardado.iter),guardado.hash)){
+    // sem internet: aceita o e-mail e a senha que já entraram neste aparelho; os dados sobem quando a internet voltar
+  }else{
+    fim();$('#lgPass').value='';
+    if(r==='bad'){audit('Falha de login',email);save()}
+    showErr(r==='bad'?'E-mail ou senha inválidos. Use o e-mail e a senha cadastrados no Firebase.':r==='muitas'?'Muitas tentativas. Aguarde alguns minutos e tente de novo.':'Sem internet: conecte o aparelho à internet para entrar com o e-mail pela primeira vez.');
+    return;
+  }
+  fim();
+  let u=db.users.find(x=>x.role==='MASTER'&&ustat(x)==='active')||db.users.find(x=>x.role==='MASTER');
+  if(!u){u=defaults().users[0];db.users.unshift(u)}
+  u.failed=0;u.lockUntil=0;u.lastLogin=Date.now();setSession(u);audit('Login','Acesso ao console com '+email);save();
+  $('#lgPass').value='';go('admin');
 }
 function pwRules(p){return [[p.length>=8,'Pelo menos 8 caracteres'],[/[A-Z]/.test(p),'Uma letra maiúscula'],[/[a-z]/.test(p),'Uma letra minúscula'],[/\d/.test(p),'Um número'],[/[^A-Za-z0-9]/.test(p),'Um símbolo (recomendado)']]}
 function paintRules(){
@@ -1021,7 +1053,6 @@ async function doChange(e){
   if(n1!==n2){showErr('A confirmação não confere com a nova senha.');return}
   if(safeEq(await pbkdf2(n1.toUpperCase(),MASTER.salt,MASTER.iter),MASTER.hash)||(await pbkdf2(n1,u.salt,u.iter))===u.hash){showErr('A nova senha deve ser diferente da senha atual.');return}
   const salt=newSalt();u.salt=salt;u.iter=210000;u.hash=await pbkdf2(n1,salt,u.iter);u.mustChange=false;u.pwChangedAt=Date.now();
-  await cloudPassword(u.username,cur,n1);
   audit('Senha alterada',u.username);save();['#chCur','#chNew','#chNew2'].forEach(s=>$(s).value='');
   toast('Senha atualizada com segurança.');go('admin');
 }
