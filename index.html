@@ -1919,7 +1919,7 @@ R.settings=()=>{
    <div class="set-row"><div><b>Encerrar sessão por inatividade</b><p>Minutos sem uso até exigir novo login</p></div><div class="ctl"><select class="inp" id="sSess" style="width:140px">${[10,15,30,60,120].map(n=>`<option value="${n}" ${s.sessionMin===n?'selected':''}>${n} min</option>`).join('')}</select></div></div>
    <div class="set-row"><div><b>Bloqueio por tentativas</b><p>5 senhas erradas bloqueiam o usuário por 5 minutos</p></div><div class="ctl"><span class="badge ok">Ativo</span></div></div></div>`}
   if(A.setTab==='data')body=`<div class="glass panel"><header><div><h3>Backup e dados</h3><p>${CL.on?'Os dados ficam no banco de dados Firebase e em cópia neste aparelho':'Os dados ficam neste navegador. Exporte backups com frequência'}</p></div></header>
-   ${CL.on?`<div class="set-row"><div><b>Banco de dados na nuvem</b><p>${CL.user?'Aparelho conectado como '+esc(CL.user.email)+' · projeto ponto-gpf (São Paulo)':'Aparelho ainda não conectado. Ele se conecta sozinho quando a administradora MASTER entrar no sistema neste aparelho'}${CL.ready?(CL.fromCache?' · sem internet agora: as alterações são enviadas quando a conexão voltar':' · sincronizado'):''}</p></div><div class="ctl">${CL.user?`<button class="btn danger" data-act="cloudOut" data-master>${ic('logout')}Desconectar aparelho</button>`:''}</div></div>`:''}
+   ${CL.on?`<div class="set-row"><div><b>Banco de dados na nuvem</b><p>${CL.user?'Conexão automática ativa'+(CL.user.email?' · conta '+esc(CL.user.email):'')+' · projeto ponto-gpf (São Paulo)':'Conectando automaticamente ao banco…'}${CL.ready?(CL.fromCache?' · sem internet agora: as alterações são enviadas quando a conexão voltar':' · sincronizado'):''}</p></div><div class="ctl">${CL.user?``:''}</div></div>`:''}
    <div class="set-row"><div><b>Exportar backup completo</b><p>Arquivo JSON com empresas, colaboradores, biometrias, registros e configurações</p></div><div class="ctl"><button class="btn pri" data-act="backup" data-master>${ic('download')}Exportar</button></div></div>
    <div class="set-row"><div><b>Restaurar backup</b><p>Substitui todos os dados atuais pelo conteúdo do arquivo</p></div><div class="ctl"><button class="btn" data-act="restore" data-master>${ic('upload')}Importar</button></div></div>
    <div class="set-row"><div><b>Dados de demonstração</b><p>${db.employees.some(e=>e.demo)?'Há colaboradores de demonstração cadastrados':'Gera colaboradores e 3 semanas de registros fictícios'}</p></div><div class="ctl">${db.employees.some(e=>e.demo)?`<button class="btn danger" data-act="undemo" data-master>${ic('trash')}Remover demonstração</button>`:`<button class="btn" data-act="demo" data-master>${ic('db')}Gerar</button>`}</div></div>
@@ -2064,9 +2064,14 @@ async function cloudInit(){
   CL.auth=F.getAuth(app);
   try{CL.fs=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}
   catch(e){CL.fs=F.getFirestore(app)}
-  F.onAuthStateChanged(CL.auth,u=>{
-    if(u&&u.isAnonymous){F.signOut(CL.auth);return} // conexão automática anterior foi desativada
-    CL.user=u;if(u)startSync();else stopSync();paintCloud()});
+  F.onAuthStateChanged(CL.auth,u=>{CL.user=u;if(u)startSync();else{stopSync();cloudAutoSignIn()}paintCloud()});
+}
+/** Conexão automática: o aparelho se identifica sozinho no Firebase ao abrir o sistema, sem usuário nem senha. */
+async function cloudAutoSignIn(){
+  if(CL.signing||!CL.auth||CL.auth.currentUser)return;CL.signing=true;
+  try{await CL.sdk.signInAnonymously(CL.auth);CL.err=null}
+  catch(e){CL.err='Sem conexão com o banco agora; nova tentativa automática em instantes.';setTimeout(()=>{CL.signing=false;cloudAutoSignIn()},15000);paintCloud();return}
+  CL.signing=false;
 }
 function startSync(){
   if(CL.started)return;
@@ -2202,7 +2207,7 @@ function paintCloud(){
   if(online&&!CL.fromCache){c.className='chip ok';c.lastElementChild.textContent='Banco sincronizado'}
   else{c.className='chip warn';c.lastElementChild.textContent='Sem internet · salvo no aparelho'}
 }
-window.addEventListener('online',paintCloud);window.addEventListener('offline',paintCloud);
+window.addEventListener('online',()=>{paintCloud();if(CL.on&&CL.auth&&!CL.user){CL.signing=false;cloudAutoSignIn()}});window.addEventListener('offline',paintCloud);
 
 /* ====================================================================
    INICIALIZAÇÃO
