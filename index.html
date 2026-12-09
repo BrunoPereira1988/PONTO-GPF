@@ -2126,34 +2126,55 @@ function applySettings(s){try{db.settings={...defaults().settings,...JSON.parse(
 function tryReady(){
   if(CL.ready||!CL.started||!CL.user||!CLOUD_COLS.every(c=>CL.first[c])||CL.cfgState==null)return;
   if(CL.cfgState==='cache-missing')return; // aguarda internet para a primeira sincronização
-  const temDados=d=>d.employees.length>0||d.records.length>0;
-  const bancoTemDados=CL.cfgState!=='missing'&&(CL.remote.employees.items.length>0||CL.remote.records.items.length>0);
-  if(!bancoTemDados&&!temDados(db))return; // aparelho sem cadastros nunca envia dados: espera o banco receber os cadastros de outro aparelho
-  if(!bancoTemDados){
-    // banco vazio: este é o primeiro aparelho com cadastros, e ele envia os dados que tem (o que houver no banco é substituído)
-    CL.ready=true;CLOUD_COLS.forEach(c=>CL.synced[c]=new Map(CL.remote[c]?.m||[]));CL.synced.config=null;
-    CL.loadedFrom=Math.min(CL.winFrom,...db.records.map(r=>r.ts));
-    audit('Banco de dados na nuvem','Primeira sincronização: dados deste aparelho enviados ao Firebase');save();
-    toast('Banco de dados criado com os dados deste aparelho.');
+  const first=!localStorage.getItem(MERGED_KEY);
+  if(first){try{localStorage.setItem(KEY+'.antes-da-nuvem',JSON.stringify(db))}catch(e){}}
+  CL.ready=true;
+  if(first){
+    // primeira conexão deste aparelho: junta o que ele tem com o que já está no banco, sem apagar nada de nenhum lado
+    const n=mergeFirst();
+    audit('Banco de dados na nuvem',n?`Primeira sincronização: ${n} item(ns) deste aparelho enviados ao banco`:'Primeira sincronização: dados recebidos do banco');save();
   }else{
-    // banco já existe: ele passa a valer neste aparelho (a cópia antiga fica guardada)
-    const first=!localStorage.getItem(MERGED_KEY);
-    const localRecs=first?db.records.slice():[],localAud=first?db.audit.slice():[];
-    if(first){try{localStorage.setItem(KEY+'.antes-da-nuvem',JSON.stringify(db))}catch(e){}}
-    CL.ready=true;
     for(const c of CLOUD_COLS){const r=CL.remote[c];applyRemote(c,r.items,r.m)}
-    if(first){ // pontos batidos neste aparelho antes da conexão também vão para o banco
-      const emps=new Set(db.employees.map(e=>e.id)),hr=new Set(db.records.map(r=>r.id)),ha=new Set(db.audit.map(a=>a.id));
-      const addR=localRecs.filter(r=>!hr.has(r.id)&&emps.has(r.empId)),addA=localAud.filter(a=>!ha.has(a.id));
-      if(addR.length||addA.length){db.records.push(...addR);db.audit.push(...addA);db.audit.sort((a,b)=>b.ts-a.ts);save()}
-    }
-    CL.synced.config=CL.remoteCfg;applySettings(CL.remoteCfg);
-    if(!db.users.some(u=>u.role==='MASTER')){db.users.unshift(defaults().users[0]);save()}
-    migrate5x2();
+    if(CL.cfgState!=='missing'){CL.synced.config=CL.remoteCfg;applySettings(CL.remoteCfg)}else{CL.synced.config=null;save()}
   }
+  CL.loadedFrom=Math.min(CL.winFrom,...db.records.map(r=>r.ts));
+  if(!db.users.some(u=>u.role==='MASTER')){db.users.unshift(defaults().users[0]);save()}
+  migrate5x2();
   try{localStorage.setItem(MERGED_KEY,'1')}catch(e){}
   updateAiChip();paintCloud();refreshUI();
   (CL.waiters||[]).splice(0).forEach(f=>f(true));
+}
+/** Mescla da primeira conexão: o banco prevalece no que é igual; o que só existe neste aparelho é acrescentado e enviado. */
+function mergeFirst(){
+  const R={};CLOUD_COLS.forEach(c=>R[c]=(CL.remote[c]?.items||[]).map(x=>x));
+  const nm=x=>noAccent(x).replace(/\s+/g,' '),dig=x=>String(x||'').replace(/\D/g,'');
+  const map={co:{},sch:{},emp:{},usr:{}};let added=0;
+  // nos itens iguais, prevalece o lado com mais cadastros (um aparelho novo não sobrescreve os dados reais de outro)
+  const peso=(e,r)=>e.length*1000+r.length,localVence=peso(db.employees,db.records)>peso(R.employees,R.records);
+  const junta=(c,key,find,vence)=>{const out=R[c].slice();
+    for(const it of db[c]){const k=out.findIndex(o=>o.id===it.id),m=k>=0?out[k]:find(out,it);
+      if(!m){out.push(it);added++;continue}
+      map[key][it.id]=m.id;
+      if(it!==m&&(localVence||(vence&&vence(it,m)))){out[out.indexOf(m)]={...it,id:m.id};added++}}
+    return out};
+  const companies=junta('companies','co',(o,it)=>o.find(x=>nm(x.name)===nm(it.name)));
+  const schedules=junta('schedules','sch',(o,it)=>o.find(x=>(x.chave&&x.chave===it.chave)||(!x.chave&&!it.chave&&nm(x.name)===nm(it.name))));
+  const employees=junta('employees','emp',(o,it)=>o.find(x=>(dig(x.cpf)&&dig(x.cpf)===dig(it.cpf))||nm(x.name)===nm(it.name)));
+  const users=junta('users','usr',(o,it)=>o.find(x=>String(x.username).toUpperCase()===String(it.username).toUpperCase()),(l,r)=>(l.pwChangedAt||0)>(r.pwChangedAt||0)); // senha trocada mais recente vale
+  const co=v=>map.co[v]||v,sch=v=>map.sch[v]||v,emp=v=>map.emp[v]||v;
+  // ajusta as ligações dos itens trazidos deste aparelho para os ids do banco
+  const loc=new Set(db.employees.map(e=>map.emp[e.id]||e.id).concat(db.users.map(u=>map.usr[u.id]||u.id),db.schedules.map(x=>map.sch[x.id]||x.id)));
+  employees.forEach(e=>{if(!loc.has(e.id))return;e.companyId=co(e.companyId);(e.scheds||[]).forEach(a=>{a.schedId=sch(a.schedId);a.coId=co(a.coId)});(e.exc||[]).forEach(x=>{if(x.coId)x.coId=co(x.coId)})});
+  users.forEach(u=>{if(!loc.has(u.id))return;if(u.companyId)u.companyId=co(u.companyId);if(u.employeeId)u.employeeId=emp(u.employeeId)});
+  schedules.forEach(x=>{if(!loc.has(x.id))return;(x.weeks||[]).forEach(w=>w.forEach(d=>{if(d&&d.coId)d.coId=co(d.coId)}))});
+  const ids=new Set(R.records.map(r=>r.id)),chave=new Set(R.records.map(r=>r.empId+'|'+r.ts));
+  const records=R.records.slice();
+  for(const r of db.records){const e=emp(r.empId);if(ids.has(r.id)||chave.has(e+'|'+r.ts))continue;records.push({...r,empId:e});added++}
+  const aIds=new Set(R.audit.map(a=>a.id)),audit=R.audit.concat(db.audit.filter(a=>!aIds.has(a.id))).sort((a,b)=>b.ts-a.ts);
+  const novo={companies,schedules,employees,users,records,audit};
+  for(const c of CLOUD_COLS){db[c]=reconcile(db[c],novo[c]);CL.synced[c]=new Map(CL.remote[c]?.m||[])}
+  if(CL.cfgState!=='missing'&&!localVence){CL.synced.config=CL.remoteCfg;applySettings(CL.remoteCfg)}else CL.synced.config=CL.cfgState==='missing'?null:CL.remoteCfg; // configurações deste aparelho seguem para o banco
+  return added;
 }
 function waitReady(ms){return new Promise(r=>{if(CL.ready)return r(true);(CL.waiters=CL.waiters||[]).push(r);setTimeout(()=>r(false),ms)})}
 /** Conta do banco (Firebase › Authentication) ligada a cada usuário do sistema; usa a mesma senha do sistema. */
